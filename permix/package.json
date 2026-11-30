@@ -1,7 +1,7 @@
 {
   "name": "permix",
   "displayName": "Permix",
-  "version": "4.4.1",
+  "version": "4.5.0",
   "private": false,
   "description": "Permix is a lightweight, framework-agnostic, type-safe permissions management library for JavaScript applications on the client and server sides.",
   "keywords": [

@@ -5,7 +5,7 @@ description: >-
 metadata:
   type: core
   library: permix
-  library_version: '4.4.1'
+  library_version: '4.5.0'
 requires:
   - permix-getting-started
 sources:
