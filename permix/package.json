@@ -155,7 +155,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "@vitest/coverage-v8": "^5.1.2",
     "@vue/test-utils": "^2.6.0",
-    "drizzle-orm": "1.0.0-rc.4",
+    "drizzle-orm": "1.0.0-rc.6",
     "effect": "^4.1.7",
     "effect-v3": "npm:effect@^3.22.5",
     "fastify": "^5.12.8",
