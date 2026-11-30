@@ -59,11 +59,18 @@ function buildPermix<D extends Definition>(
       | ((context: MiddlewareContext) => MaybePromise<Rules<D>>)
       | Rules<D>
   ): Handler {
+    // Express 4 ignores rejected promises, so failures must reach `next(error)`.
     return async (req, res, next) => {
-      const rules =
-        typeof callbackOrRules === 'function'
-          ? await callbackOrRules({ req, res, next })
-          : callbackOrRules
+      let rules: Rules<D>
+      try {
+        rules =
+          typeof callbackOrRules === 'function'
+            ? await callbackOrRules({ req, res, next })
+            : callbackOrRules
+      } catch (error) {
+        next(error)
+        return
+      }
       const instance = createPermixCore<D>(rules)
       instance.hook('check', (context) => {
         hooks.callHook('check', context)
@@ -83,15 +90,18 @@ function buildPermix<D extends Definition>(
         return
       }
 
-      const allowed = permix.check(...args)
-
-      if (!allowed) {
-        await onForbidden({
-          req,
-          res,
-          next,
-          ...createCheckContext(...args),
-        })
+      try {
+        if (!permix.check(...args)) {
+          await onForbidden({
+            req,
+            res,
+            next,
+            ...createCheckContext(...args),
+          })
+          return
+        }
+      } catch (error) {
+        next(error)
         return
       }
 

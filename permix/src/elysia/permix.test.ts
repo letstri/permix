@@ -333,4 +333,26 @@ describe('key exposure', () => {
     const permix = createPermix<PermissionsDefinition>()
     expect(permix.key).toBeTypeOf('symbol')
   })
+
+  it('should fail closed when a custom onForbidden returns nothing', async () => {
+    const permix = createPermix<PermissionsDefinition>({
+      onForbidden: () => undefined,
+    })
+
+    const app = new Elysia()
+      .onBeforeHandle(
+        permix.setupMiddleware(() => ({
+          post: { create: false, read: false, update: false },
+          user: { delete: false },
+        }))
+      )
+      .get('/posts', () => ({ secret: true }), {
+        beforeHandle: permix.checkMiddleware('post.read'),
+      })
+
+    const response = await app.handle(new Request('http://localhost/posts'))
+
+    expect(response.status).toBe(403)
+    await expect(response.json()).resolves.toStrictEqual({ error: 'Forbidden' })
+  })
 })

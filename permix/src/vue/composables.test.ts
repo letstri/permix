@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, onBeforeMount, onMounted, ref } from 'vue'
 
 import { createPermix } from '../core'
@@ -211,5 +211,23 @@ describe('composables', () => {
     await wrapper.vm.$nextTick()
 
     expect(wrapper.text()).toBe('true')
+  })
+
+  it('should fire the check hook', () => {
+    const permix = createPermix<{ post: ['read'] }>({ post: { read: true } })
+    const onCheck = vi.fn()
+    permix.hook('check', onCheck)
+
+    const TestComponent = defineComponent({
+      template: '<div>{{ check("post.read") }}</div>',
+      setup() {
+        return { check: usePermix(permix).check }
+      },
+    })
+
+    const wrapper = mountWithPermix(TestComponent, permix)
+
+    expect(wrapper.text()).toBe('true')
+    expect(onCheck).toHaveBeenCalledWith({ path: 'post.read', data: undefined })
   })
 })

@@ -43,11 +43,9 @@ export function dehydrateRules(node: unknown): unknown {
     return callRuleWithoutData(node as () => unknown)
   }
   if (node && typeof node === 'object') {
-    const result: Record<string, unknown> = {}
-    for (const key in node as Record<string, unknown>) {
-      result[key] = dehydrateRules((node as Record<string, unknown>)[key])
-    }
-    return result
+    return Object.fromEntries(
+      Object.entries(node).map(([key, value]) => [key, dehydrateRules(value)])
+    )
   }
   return node
 }
@@ -59,15 +57,14 @@ export function dehydrateRules(node: unknown): unknown {
 export function hydrateRules<D extends Definition>(
   state: DehydratedState<D>
 ): Rules<D> {
-  const result: Record<string, unknown> = {}
-  for (const key in state as Record<string, unknown>) {
-    const value = (state as Record<string, unknown>)[key]
-    result[key] =
-      typeof value === 'boolean'
-        ? value
-        : hydrateRules(value as DehydratedState<Definition>)
-  }
-  return result as Rules<D>
+  return Object.fromEntries(
+    Object.entries(state).map(([key, value]) => [
+      key,
+      value && typeof value === 'object'
+        ? hydrateRules(value as DehydratedState<Definition>)
+        : value === true,
+    ])
+  ) as Rules<D>
 }
 
 /**

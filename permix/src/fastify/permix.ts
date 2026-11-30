@@ -110,6 +110,12 @@ function buildPermix<D extends Definition>(
 
       if (!allowed) {
         await onForbidden({ request, reply, ...createCheckContext(...args) })
+
+        // Fail closed: a custom `onForbidden` that neither replies nor throws
+        // would otherwise let the route handler run.
+        if (!reply.sent) {
+          reply.status(403).send({ error: 'Forbidden' })
+        }
       }
     }
 

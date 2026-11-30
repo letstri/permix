@@ -234,6 +234,8 @@ The `onForbidden` handler receives:
 - `path`: The permission path that was checked (or `null` for callback checks)
 - `data`: Optional entity data passed to the check
 
+If the handler returns `undefined` and does not throw, Permix still responds with the default `403`, so a denied request never reaches the route handler.
+
 ## Advanced Usage
 
 ### Async Permission Rules

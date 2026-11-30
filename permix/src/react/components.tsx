@@ -30,13 +30,22 @@ export function PermixProvider<D extends Definition>({
 
   // Rules are read by `usePermix` straight from the instance; only readiness lives here.
   React.useEffect(() => {
-    const syncReady = () => {
-      queueMicrotask(() => {
-        setContext((c) => ({ ...c, isReady: permix.isReady() }))
-      })
+    const sync = () => {
+      setContext((c) =>
+        c.permix === permix && c.isReady === permix.isReady()
+          ? c
+          : { permix, isReady: permix.isReady() }
+      )
     }
 
-    return permix.hook('ready', syncReady)
+    const unsubscribe = permix.hook('ready', () => {
+      queueMicrotask(sync)
+    })
+    // Children's effects run before this one, so `setup()` may already have
+    // fired `ready` before we subscribed.
+    sync()
+
+    return unsubscribe
   }, [permix])
 
   return <Context.Provider value={context}>{children}</Context.Provider>

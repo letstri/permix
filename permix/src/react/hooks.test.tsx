@@ -1,6 +1,6 @@
 import { render, renderHook, waitFor } from '@testing-library/react'
 import * as React from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { createPermix } from '../core'
 import { PermixProvider, usePermix } from './index'
@@ -121,5 +121,44 @@ describe('permix react', () => {
     }
 
     expect(() => render(<TestComponent />)).toThrow()
+  })
+
+  it('should become ready when setup runs in a child effect', async () => {
+    const permix = createPermix<{ post: ['read'] }>()
+
+    function TestComponent() {
+      const { isReady } = usePermix(permix)
+
+      React.useEffect(() => {
+        permix.setup({ post: { read: true } })
+      }, [])
+
+      return <span data-testid="ready">{String(isReady)}</span>
+    }
+
+    const { getByTestId } = render(
+      <PermixProvider permix={permix}>
+        <TestComponent />
+      </PermixProvider>
+    )
+
+    await waitFor(() => {
+      expect(getByTestId('ready')).toHaveTextContent('true')
+    })
+  })
+
+  it('should fire the check hook', () => {
+    const permix = createPermix<{ post: ['read'] }>({ post: { read: true } })
+    const onCheck = vi.fn()
+    permix.hook('check', onCheck)
+
+    const { result } = renderHook(() => usePermix(permix), {
+      wrapper: ({ children }) => (
+        <PermixProvider permix={permix}>{children}</PermixProvider>
+      ),
+    })
+
+    expect(result.current.check('post.read')).toBe(true)
+    expect(onCheck).toHaveBeenCalledWith({ path: 'post.read', data: undefined })
   })
 })

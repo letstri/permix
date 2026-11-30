@@ -26,11 +26,13 @@ export function PermixProvider<D extends Definition>(props: {
     permix: props.permix,
     isReady: props.permix.isReady(),
     rules: props.permix.getRules(),
+    version: 0,
   })
 
   createRenderEffect(() => {
     const setup = props.permix.hook('setup', () => {
       setContext('rules', props.permix.getRules())
+      setContext('version', (v) => v + 1)
     })
     const ready = props.permix.hook('ready', () => {
       setContext('isReady', props.permix.isReady())

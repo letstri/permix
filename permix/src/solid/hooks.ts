@@ -1,12 +1,13 @@
 import { createContext, useContext } from 'solid-js'
 
 import type { Definition, Permix, Rules } from '../core'
-import { createCheck } from '../core'
 
 export interface PermixContext<T extends Definition> {
   permix: Permix<T>
   isReady: boolean
   rules: Rules<T> | null
+  /** Bumped on every `setup`/`hydrate`; the store merges `rules` in place. */
+  version: number
 }
 
 export const Context = createContext<PermixContext<any>>(null!)
@@ -33,10 +34,14 @@ export function usePermix<T extends Definition>(
 ) {
   const context = usePermixContext()
 
-  const check: Permix<T>['check'] = (...args) =>
-    createCheck<T>(
-      () => (context.rules ?? permix.getRules()) as Rules<T> | null
-    )(...args)
+  // Reading `context.version` keeps the caller reactive to `setup()`.
+  const check: Permix<T>['check'] = (...args) => {
+    const instance =
+      context.version >= 0 && context.permix.getRules()
+        ? context.permix
+        : permix
+    return instance.check(...args)
+  }
 
   return { check, isReady: () => context.isReady }
 }

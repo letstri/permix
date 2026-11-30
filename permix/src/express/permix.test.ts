@@ -496,4 +496,27 @@ describe('key exposure', () => {
     const permix = createPermix<PermissionsDefinition>()
     expect(permix.key).toBeTypeOf('symbol')
   })
+
+  it('should forward a failing setup callback to next(err)', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+    const app = express()
+
+    app.use(
+      permix.setupMiddleware(async () => {
+        throw new Error('session lookup failed')
+      })
+    )
+    app.get('/posts', (_req, res) => {
+      res.json({ ok: true })
+    })
+    const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
+      res.status(500).json({ error: err.message })
+    }
+    app.use(errorHandler)
+
+    const response = await request(app).get('/posts')
+
+    expect(response.status).toBe(500)
+    expect(response.body).toStrictEqual({ error: 'session lookup failed' })
+  })
 })

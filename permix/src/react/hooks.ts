@@ -1,7 +1,6 @@
 import * as React from 'react'
 
 import type { Definition, Permix, Rules } from '../core'
-import { createCheck } from '../core'
 
 export interface PermixContext<T extends Definition> {
   permix: Permix<T>
@@ -52,10 +51,13 @@ export function usePermix<T extends Definition>(
 
   // `check` reads the instance when called, so a handler that runs right after
   // `setup()` doesn't wait for the re-render; `rules` only changes its identity.
+  // Going through `.check()` keeps the instance's `check` hook firing.
   const check: Permix<T>['check'] = React.useMemo(
-    () => createCheck<T>(getRules),
+    () =>
+      (...args) =>
+        ((instance.getRules() ? instance : permix) as Permix<T>).check(...args),
     // eslint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps
-    [getRules, rules]
+    [instance, permix, rules]
   )
 
   return { check, isReady }

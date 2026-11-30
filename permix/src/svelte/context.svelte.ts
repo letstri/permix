@@ -1,7 +1,6 @@
 import { getContext, onDestroy, setContext } from 'svelte'
 
 import type { Definition, Permix, Rules } from '../core'
-import { createCheck } from '../core'
 
 export interface PermixContext<T extends Definition> {
   permix: Permix<T>
@@ -62,8 +61,9 @@ export function usePermix<T extends Definition>(
 ) {
   const context = usePermixContext<T>()
 
+  // Reading `context.rules` keeps the caller reactive to `setup()`.
   const check: Permix<T>['check'] = (...args) =>
-    createCheck<T>(() => context.rules ?? permix.getRules())(...args)
+    (context.rules ? context.permix : permix).check(...args)
 
   return {
     check,

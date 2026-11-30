@@ -756,4 +756,55 @@ describe('deep rules', () => {
       await expect(promise).resolves.toBeUndefined()
     })
   })
+
+  describe('path resolution', () => {
+    it('should pass string data to a boolean rule', () => {
+      const permix = createPermix<{
+        post: [{ name: 'edit'; type: string }]
+      }>()
+
+      permix.setup({ post: { edit: true } })
+
+      expect(permix.check('post.edit', 'post-1')).toBe(true)
+    })
+
+    it('should not resolve inherited object properties as rules', () => {
+      const permix = createPermix<{ post: ['read'] }>()
+
+      permix.setup({ post: { read: false } })
+
+      for (const path of [
+        'constructor',
+        'post.toString',
+        '__proto__.toString',
+      ]) {
+        expect(() => permix.check(path as any)).toThrow(
+          PermixRuleNotDefinedError
+        )
+      }
+    })
+
+    it('should report only the path in the error', () => {
+      const permix = createPermix<{ post: ['read'] }>()
+
+      permix.setup({ post: { read: false } })
+
+      expect(() => (permix.check as any)('post.missing', { id: 1 })).toThrow(
+        'Rule "post.missing" is not defined.'
+      )
+    })
+
+    it('should not let hydrated state replace the rules prototype', () => {
+      const permix = createPermix<{ post: ['read'] }>()
+
+      permix.hydrate(
+        JSON.parse('{"post":{"read":true},"__proto__":{"admin":{"x":true}}}')
+      )
+
+      expect(permix.check('post.read')).toBe(true)
+      expect(() => permix.check('admin.x' as any)).toThrow(
+        PermixRuleNotDefinedError
+      )
+    })
+  })
 })

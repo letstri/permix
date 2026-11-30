@@ -100,7 +100,6 @@ export function createComponents<D extends Definition>(
       required: true,
     },
     data: {
-      type: Object,
       required: false,
     },
     reverse: {
