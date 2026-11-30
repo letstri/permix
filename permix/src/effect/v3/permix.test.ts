@@ -1,7 +1,7 @@
-import { Context, Effect } from 'effect-v3'
+import { Cause, Context, Effect, Exit } from 'effect-v3'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
-import type { ValidateDefinition } from '../../core'
+import type { Permix, ValidateDefinition } from '../../core'
 import { PermixNotReadyError, PermixRuleNotDefinedError } from '../../core'
 import { createPermix } from './permix'
 
@@ -415,6 +415,38 @@ describe(createPermix, () => {
     )
 
     expect(error).toBeInstanceOf(PermixRuleNotDefinedError)
+  })
+
+  it('should return the check result from checkOrDie', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+
+    const result = await Effect.runPromise(
+      permix.checkOrDie('post.create').pipe(
+        Effect.provide(
+          permix.layer({
+            post: { create: true, read: false, update: false },
+            user: { delete: false },
+          })
+        )
+      )
+    )
+
+    expect(result).toBe(true)
+    expectTypeOf(permix.checkOrDie('post.create')).toEqualTypeOf<
+      Effect.Effect<boolean, never, Permix<PermissionsDefinition>>
+    >()
+  })
+
+  it('should die with PermixNotReadyError when checkOrDie is called before setup', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+
+    const exit = await Effect.runPromiseExit(
+      permix.checkOrDie('post.create').pipe(Effect.provide(permix.layer()))
+    )
+
+    expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(
+      PermixNotReadyError
+    )
   })
 
   it('should fire a hook when setup runs', async () => {

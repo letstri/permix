@@ -118,6 +118,17 @@ const program = Effect.gen(function* () {
 Effect.runPromise(program.pipe(Effect.provide(PermixLive)))
 ```
 
+`check` fails with `PermixNotReadyError` (rules were never set up) or `PermixRuleNotDefinedError` (the path is missing from the rules). Both point to a bug rather than a denied permission, so if you don't want them in your error channel, use `permix.checkOrDie(...)`. It returns `Effect<boolean, never>` and turns those errors into defects, the same as `permix.check(...).pipe(Effect.orDie)`:
+
+```ts
+const program = Effect.gen(function* () {
+  if (!(yield* permix.checkOrDie('post.create'))) {
+    return yield* Effect.fail(new Error('Forbidden'))
+  }
+  return 'created'
+})
+```
+
 </Step>
 
 <Step>

@@ -63,6 +63,10 @@ export function createPermix<D extends Definition>(
     )
   }
 
+  function checkOrDie(...args: CheckArgs<D>) {
+    return Effect.orDie(check(...args))
+  }
+
   function dehydrate() {
     return Effect.flatMap(Tag, (instance) =>
       Effect.try({
@@ -123,6 +127,7 @@ export function createPermix<D extends Definition>(
     layerSetup,
     setup,
     check,
+    checkOrDie,
     dehydrate,
     hydrate,
     isReady,
