@@ -1,16 +1,9 @@
 import type { Context } from 'elysia'
 
-import type { Permix as PermixCore } from '../core'
-import {
-  createCheckContext,
-  createHooks,
-  createPermix as createPermixCore,
-  createTemplate,
-  PermixNotFoundError,
-} from '../core'
+import { createAdapter } from '../core/adapter'
 import type { CheckArgs, CheckContext } from '../core/check'
 import type { Definition } from '../core/definitions'
-import type { PermixHooks, Rules, RulesPaths } from '../core/permix'
+import type { Rules } from '../core/permix'
 import type { MaybePromise } from '../utils'
 
 export interface MiddlewareContext {
@@ -31,29 +24,10 @@ function buildPermix<D extends Definition>(
   resolveKey: () => string | symbol,
   options: PermixOptions<D> = {}
 ) {
-  const onForbidden =
-    options.onForbidden ??
-    (({ context }) => {
-      context.set.status = 'Forbidden'
-      return { error: 'Forbidden' }
-    })
-
-  const hooks = createHooks<PermixHooks<D>>()
-
-  function get(context: Context): PermixCore<D> | null {
-    const instance = (context.store as any)[resolveKey()] as
-      | PermixCore<D>
-      | undefined
-    return instance ?? null
-  }
-
-  function getOrThrow(context: Context): PermixCore<D> {
-    const instance = get(context)
-    if (!instance) {
-      throw new PermixNotFoundError(resolveKey())
-    }
-    return instance
-  }
+  const adapter = createAdapter<D, Context, string | symbol>(
+    resolveKey,
+    (context, key) => Reflect.get(context.store, key)
+  )
 
   function setupMiddleware(
     callbackOrRules:
@@ -61,15 +35,11 @@ function buildPermix<D extends Definition>(
       | Rules<D>
   ) {
     return async (context: Context) => {
-      const rules =
-        typeof callbackOrRules === 'function'
-          ? await callbackOrRules({ context })
-          : callbackOrRules
-      const instance = createPermixCore<D>(rules)
-      instance.hook('check', (ctx) => {
-        hooks.callHook('check', ctx)
-      })
-      ;(context.store as any)[resolveKey()] = instance
+      Reflect.set(
+        context.store,
+        resolveKey(),
+        await adapter.setup(callbackOrRules, { context })
+      )
     }
   }
 
@@ -78,37 +48,29 @@ function buildPermix<D extends Definition>(
   ) => (context: Context) => MaybePromise<any> =
     (...args) =>
     async (context) => {
-      const permix = getOrThrow(context)
-      const allowed = permix.check(...args)
-
-      if (!allowed) {
-        return await onForbidden({ context, ...createCheckContext(...args) })
+      if (!adapter.getOrThrow(context).check(...args)) {
+        // `beforeHandle` returning `undefined` runs the handler.
+        return await adapter.forbid(
+          args,
+          { context },
+          {
+            onForbidden: options.onForbidden,
+            fallback: ({ context }) => {
+              context.set.status = 'Forbidden'
+              return { error: 'Forbidden' }
+            },
+          }
+        )
       }
     }
 
-  function getRules(context: Context): Rules<D> | null {
-    return get(context)?.getRules() ?? null
-  }
-
-  function template<T = void>(rules: Rules<D> | ((param: T) => Rules<D>)) {
-    return createTemplate<D, T>(rules)
-  }
-
-  return {
+  return adapter.expose({
     setupMiddleware,
     checkMiddleware,
-    template,
-    get,
-    getOrThrow,
-    getRules,
-    hook: hooks.hook,
-    hookOnce: hooks.hookOnce,
-    get key() {
-      return resolveKey()
-    },
-    $inferDefinition: undefined as unknown as D,
-    $inferPath: undefined as unknown as RulesPaths<D>,
-  }
+    get: adapter.get,
+    getOrThrow: adapter.getOrThrow,
+    getRules: adapter.getRules,
+  })
 }
 
 /**

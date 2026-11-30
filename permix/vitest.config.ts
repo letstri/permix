@@ -4,6 +4,9 @@ import react from '@vitejs/plugin-react'
 import solid from 'vite-plugin-solid'
 import { defineConfig } from 'vitest/config'
 
+const exclude = ['**/node_modules/**', '**/dist/**', '**/.svelte-kit/**']
+const svelteSsrTests = ['src/svelte/*.ssr.test.ts']
+
 export default defineConfig({
   plugins: [
     react({
@@ -20,7 +23,24 @@ export default defineConfig({
     svelteTesting(),
   ],
   test: {
-    environment: 'happy-dom',
-    exclude: ['**/node_modules/**', '**/dist/**', '**/.svelte-kit/**'],
+    projects: [
+      {
+        test: {
+          name: 'dom',
+          environment: 'happy-dom',
+          exclude: [...exclude, ...svelteSsrTests],
+        },
+      },
+      {
+        // `svelteTesting` forces browser builds of Svelte; SSR needs the server ones.
+        extends: false,
+        plugins: [svelte()],
+        test: {
+          name: 'svelte-ssr',
+          environment: 'node',
+          include: svelteSsrTests,
+        },
+      },
+    ],
   },
 })

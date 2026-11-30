@@ -2,6 +2,7 @@ import type { PropType, SetupContext, SlotsType, VNode } from 'vue'
 import { defineComponent, onUnmounted, watch } from 'vue'
 
 import type { CheckArgs, Definition, DehydratedState, Permix } from '../core'
+import { createPermix } from '../core'
 import { usePermix } from './composables'
 import { providePermixContext, usePermixContext } from './context'
 
@@ -49,7 +50,8 @@ export interface PermixComponents<D extends Definition> {
 }
 
 /**
- * Restores dehydrated server permissions on the client.
+ * Restores dehydrated server permissions for the subtree. In the browser it
+ * hydrates the provider's instance; during SSR it uses a render-local one.
  *
  * @link https://permix.letstri.dev/docs/integrations/vue
  */
@@ -62,6 +64,15 @@ export const PermixHydrate = defineComponent({
     },
   },
   setup(props, { slots }) {
+    // During SSR, hydrate a render-local instance so concurrent requests never
+    // share state through a module-level instance.
+    if (typeof window === 'undefined') {
+      const local = createPermix<any>()
+      local.hydrate(props.state)
+      providePermixContext(local)
+      return () => slots.default?.()
+    }
+
     const context = usePermixContext()
 
     const hydrate = () => {
@@ -100,7 +111,6 @@ export function createComponents<D extends Definition>(
       required: true,
     },
     data: {
-      type: Object,
       required: false,
     },
     reverse: {

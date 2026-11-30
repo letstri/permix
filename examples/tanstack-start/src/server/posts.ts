@@ -21,7 +21,7 @@ export const getHomePageData = createServerFn().handler(async ({ context }) => {
 })
 
 export const getPostPageData = createServerFn()
-  .inputValidator((data: { id: string }) => data)
+  .validator((data: { id: string }) => data)
   .handler(async ({ data, context }) => {
     const post = await getPost(data.id)
 

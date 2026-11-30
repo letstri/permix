@@ -1,18 +1,12 @@
 ---
 title: Instance
-description: Learn how to create a new Permix instance
+description: Create a Permix instance with createPermix
 icon: RiCodeSSlashLine
 ---
 
-## Overview
+`createPermix` creates the instance you set up and check permissions with. Pass your permission definition as the generic type.
 
-Instance is the main entry point for Permix that will check permissions in every returned method. To create an instance, you need to use the `createPermix` function.
-
-## TypeScript
-
-Permix is built with TypeScript, providing type safety and validation. Using TypeScript enables autocompletion and compile-time checks for your permission definitions.
-
-```ts twoslash title="/lib/permix-basic.ts"
+```ts twoslash title="/lib/permix.ts"
 import { createPermix } from 'permix'
 
 const permix = createPermix<{
@@ -20,28 +14,11 @@ const permix = createPermix<{
 }>()
 ```
 
-### Generic type
+In plain JavaScript, call `createPermix()` without the generic. Everything works, you only lose type checks.
 
-Permix instance accepts a generic type to define permissions.
+## Definition
 
-#### Actions
-
-List of action names for the entity. Use a tuple of strings for simple actions, or action spec objects (`{ name, type?, required? }`) when an action needs a typed entity.
-
-```ts twoslash title="/lib/permix-actions.ts"
-import { createPermix } from 'permix'
-
-const permix = createPermix<{
-  post: ['create', 'edit']
-  //  ^^^^^^
-}>()
-```
-
-#### `type`
-
-<Callout>Not required, but recommended.</Callout>
-
-To type-check entity data in rule callbacks and `check`, add a `type` field on the action spec. Without it, callback data is `unknown`.
+Each entity maps to a tuple of actions. A string is an action without data. An action spec `{ name, type?, required? }` types the entity data that the rule and `check` receive. With `type`, the data argument of `check` is optional; `required: true` makes it mandatory.
 
 ```ts twoslash title="/lib/permix-type.ts"
 import { createPermix } from 'permix'
@@ -49,11 +26,14 @@ import { createPermix } from 'permix'
 interface Post {
   id: string
   author: string
-  content: string
 }
 
 const permix = createPermix<{
-  post: [{ name: 'create'; type: Post }, { name: 'edit'; type: Post }]
+  post: [
+    'create',
+    { name: 'edit'; type: Post },
+    { name: 'delete'; type: Post; required: true },
+  ]
 }>()
 
 permix.setup({
@@ -61,65 +41,20 @@ permix.setup({
     create: true,
     edit: (post) => post?.author === 'John Doe',
     //        ^?
+    delete: (post) => post.author === 'John Doe',
   },
 })
 
-const somePost: Post = {
-  id: '1',
-  author: 'John Doe',
-  content: 'Hello World',
-}
+const post: Post = { id: '1', author: 'John Doe' }
 
-const canEdit = permix.check('post.edit') // false
-const canEditWithPost = permix.check('post.edit', somePost) // true
-```
-
-#### `required`
-
-<Callout>Not required, defaults to `false`.</Callout>
-
-By default, when an action declares a `type`, the data argument in `check` is optional. Set `required: true` to require data for that action.
-
-```ts twoslash title="/lib/permix-type-required.ts"
-import { createPermix } from 'permix'
-
-interface Post {
-  id: string
-  author: string
-  content: string
-}
-
-const permix = createPermix<{
-  post: [
-    { name: 'create'; type: Post; required: true },
-    { name: 'edit'; type: Post },
-  ]
-}>()
-
-permix.setup({
-  post: {
-    create: () => true,
-    edit: (post) => post?.author === 'John Doe',
-    //        ^?
-  },
-})
-
-const somePost: Post = {
-  id: '1',
-  author: 'John Doe',
-  content: 'Hello World',
-}
+permix.check('post.edit') // false
+permix.check('post.edit', post) // true
 
 // @errors: 2345
-const canCreate = permix.check('post.create')
-const canEdit = permix.check('post.edit', somePost) // ✅ Valid
+permix.check('post.delete')
 ```
 
-When `required` is `true`, TypeScript requires the data argument for that action. Use this when permission logic always depends on entity data.
-
-#### Flat definition
-
-You can also define permissions as a flat tuple without nesting:
+Entities can nest (`workspace: { member: ['invite'] }`), and the whole definition can be a flat tuple:
 
 ```ts twoslash title="/lib/permix-flat.ts"
 import { createPermix } from 'permix'
@@ -130,12 +65,12 @@ permix.setup({ read: true, write: false })
 permix.check('read') // true
 ```
 
-#### `Definition`
+## Reusing types
 
-You can define your permission tree in a separate type alias and reuse it with `Rules`.
+Keep the definition in a type alias. `Rules<D>` types a rules object, and `typeof permix.$inferPath` gives the union of permission paths.
 
 ```ts twoslash title="/lib/permix-definition.ts"
-import type { Definition, Rules } from 'permix'
+import type { Rules } from 'permix'
 import { createPermix } from 'permix'
 
 type PermissionsDefinition = {
@@ -143,41 +78,65 @@ type PermissionsDefinition = {
 }
 
 async function getRules(): Promise<Rules<PermissionsDefinition>> {
-  // get user or something like that
-  return {
-    post: {
-      create: true,
-      edit: false,
-    },
-  }
+  return { post: { create: true, edit: false } }
 }
 
 const permix = createPermix<PermissionsDefinition>()
 
 permix.setup(await getRules())
+
+type PermissionPath = typeof permix.$inferPath
+//   ^?
 ```
 
-#### `$inferPath`
+Wrap a definition shared between server and client code in `ValidateDefinition`, as the [TanStack Start](/docs/integrations/tanstack-start) integration and the examples do:
 
-Use `$inferPath` to derive permission path types from an instance without restating the definition:
+```ts title="/lib/permix-definition.ts"
+import type { ValidateDefinition } from 'permix'
 
-```ts title="/lib/permix-infer-path.ts"
+export type PermissionsDefinition = ValidateDefinition<{
+  post: ['create', 'read', 'update', 'delete']
+}>
+```
+
+`MergePermix` combines definitions from several modules. When both declare the same entity, their actions are concatenated; when one side is a branch and the other a list of actions, the branch wins.
+
+```ts title="/lib/permix-merged.ts"
+import type { MergePermix } from 'permix'
+import { createPermix } from 'permix'
+
+type AppPermissions = { post: ['create', 'read'] }
+type PluginPermissions = { billing: ['view', 'update'] }
+
+const permix = createPermix<MergePermix<AppPermissions, PluginPermissions>>()
+// Paths: 'post.create' | 'post.read' | 'billing.view' | 'billing.update'
+```
+
+## Initial rules
+
+Pass rules to `createPermix` to skip a separate `setup` call. The instance is ready immediately.
+
+```ts twoslash title="/lib/permix-initial.ts"
 import { createPermix } from 'permix'
 
 const permix = createPermix<{
-  user: ['create']
-  job: ['remove']
-}>()
+  post: ['create', 'edit']
+}>({
+  post: { create: true, edit: false },
+})
 
-type PermissionPath = typeof permix.$inferPath
-// 'user.create' | 'job.remove'
-
-const path: PermissionPath = 'user.create'
+permix.check('post.create') // true
+permix.isReady() // true
 ```
 
-### Return type
+<Callout type="warn">
+  Keep the generic type when you pass initial rules. Without it, Permix cannot
+  validate them.
+</Callout>
 
-Each Permix instance provides a list of methods to manage and check permissions. These methods are documented in detail on their separate pages.
+## Methods
+
+The instance methods are covered on the next pages.
 
 ```ts twoslash title="/lib/permix-methods.ts"
 import { createPermix } from 'permix'
@@ -188,97 +147,3 @@ const permix = createPermix()
 permix.
 //     ^|
 ```
-
-## ValidateDefinition
-
-When the same permission schema is shared between the server integration and the client bundle, wrap it with `ValidateDefinition` so TypeScript keeps the definition consistent across imports:
-
-```ts title="/lib/permix-definition.ts"
-import type { ValidateDefinition } from 'permix'
-
-export type PermissionsDefinition = ValidateDefinition<{
-  post: ['create', 'read', 'update', 'delete']
-}>
-```
-
-This helper is used in the [TanStack Start](/docs/integrations/tanstack-start) integration and in the repository examples.
-
-## Merging definitions
-
-Combine permission trees from multiple modules with the `MergePermix` type (for example, a core app schema plus a plugin schema):
-
-```ts title="/lib/permix-merged.ts"
-import type { MergePermix } from 'permix'
-import { createPermix } from 'permix'
-
-type AppPermissions = {
-  post: ['create', 'read']
-}
-
-type PluginPermissions = {
-  billing: ['view', 'update']
-}
-
-type PermissionsDefinition = MergePermix<AppPermissions, PluginPermissions>
-
-const permix = createPermix<PermissionsDefinition>()
-// Paths: 'post.create' | 'post.read' | 'billing.view' | 'billing.update'
-```
-
-When two definitions declare the same entity key with different actions, actions are concatenated. If one side is a branch and the other is a leaf list, the branch wins.
-
-## JavaScript
-
-Not using TypeScript? Permix works perfectly fine even with plain JavaScript.
-
-```ts title="/lib/permix.js"
-import { createPermix } from 'permix'
-
-const permix = createPermix()
-```
-
-## Initial Rules
-
-You can provide initial rules when creating a Permix instance. This allows you to set up permissions immediately without calling `setup` separately.
-
-```ts twoslash title="/lib/permix-initial.ts"
-import { createPermix } from 'permix'
-
-const permix = createPermix<{
-  post: ['create', 'edit']
-}>({
-  post: {
-    create: true,
-    edit: false,
-  },
-})
-
-// Permissions are immediately available
-console.log(permix.check('post.create')) // true
-console.log(permix.isReady()) // true
-```
-
-This is equivalent to:
-
-```ts twoslash title="/lib/permix-initial-setup.ts"
-import { createPermix } from 'permix'
-
-const permix = createPermix<{
-  post: ['create', 'edit']
-}>()
-
-permix.setup({
-  post: {
-    create: true,
-    edit: false,
-  },
-})
-```
-
-Initial rules are useful when you have permissions that are known at initialization time and don't need to be loaded asynchronously.
-
-<Callout type="warn">
-  You still should pass generic type to `createPermix` even if you provide
-  initial rules. Otherwise, Permix will not be able to validate your
-  permissions.
-</Callout>

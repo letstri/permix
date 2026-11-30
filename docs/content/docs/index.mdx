@@ -1,6 +1,6 @@
 ---
 title: Introduction
-description: The type-safe permission management you've always needed
+description: Type-safe permission management for TypeScript apps
 icon: RiInboxLine
 ---
 
@@ -16,37 +16,7 @@ import {
   RiWaterFlashLine,
 } from '@remixicon/react'
 
-## Idea
-
-In my many years of experience, I have worked extensively with permissions management, and early in my career I wrote solutions that looked like this:
-
-```ts
-if (user.role === 'admin') {
-  // do something
-}
-```
-
-Later, I started using [CASL](https://casl.js.org) for permissions management in a [Vue](https://vuejs.org/) application.
-
-```ts
-can('read', ['Post', 'Comment'])
-can('manage', 'Post', { author: 'me' })
-can('create', 'Comment')
-```
-
-But time goes on, CASL becomes older, and developers' needs grow, especially for type-safe libraries. Unfortunately, CASL couldn't satisfy my type validation needs and so I started thinking again about writing my own validation solution. But this time I wanted to make it as a library, as I already had experience with open-source.
-
-## Implementation
-
-I started to create my own solution. However, nothing occurred to me until I watched a Web Dev Simplified [video](https://www.youtube.com/watch?v=5GG-VUvruzE) where he demonstrated an example of implementing permission management as he envisioned it. I really liked his approach because it was based on type-safety, which is exactly what I needed.
-
-So I'm ready to present to you my permission management solution called Permix!
-
-## DX
-
-When creating Permix, the goal was to simplify DX as much as possible without losing type-safety and provide the necessary functionality.
-
-That is why you only need to write the following code to get started:
+Permix is a type-safe permission library. You describe permissions once as a TypeScript type, and every rule and check is validated against it.
 
 ```ts twoslash
 import { createPermix } from 'permix'
@@ -64,12 +34,25 @@ permix.setup({
 const canReadPost = permix.check('post.read') // true
 ```
 
-It looks too simple, so here's a more interesting example:
+## Why Permix
+
+Role checks like `user.role === 'admin'` spread across a codebase, and [CASL](https://casl.js.org) does not offer the type safety modern apps need. Permix grew out of that gap, inspired by a type-first approach shown in a [Web Dev Simplified video](https://www.youtube.com/watch?v=5GG-VUvruzE).
+
+- 100% type-safe; you write TypeScript only for the schema
+- One source of truth for your app and the [AI agents](/docs/agents) writing it
+- Fits TypeScript monorepos
+- Zero dependencies
+- Built-in SSR via [dehydrate / hydrate](/docs/guide/hydration)
+- Relationship-based rules with closures, see [ReBAC](/docs/guide/rebac)
+- Integrations for [React](/docs/integrations/react), [Vue](/docs/integrations/vue), [Express](/docs/integrations/express), and more
+
+## A fuller example
+
+Entity types, role templates, and data-based rules:
 
 ```ts twoslash
 import { createPermix } from 'permix'
 
-// You can take types from your database
 interface User {
   id: string
   role: 'editor' | 'user'
@@ -77,19 +60,16 @@ interface User {
 
 interface Post {
   id: string
-  title: string
   authorId: string
   published: boolean
 }
 
 interface Comment {
   id: string
-  content: string
   authorId: string
 }
 
-// Create definition to describe your permissions
-type PermissionsDefinition = {
+const permix = createPermix<{
   post: [
     { name: 'create'; type: Post },
     { name: 'read'; type: Post },
@@ -101,11 +81,8 @@ type PermissionsDefinition = {
     { name: 'read'; type: Comment },
     { name: 'update'; type: Comment },
   ]
-}
+}>()
 
-const permix = createPermix<PermissionsDefinition>()
-
-// Define permissions for different users
 const editorPermissions = permix.template({
   post: {
     create: true,
@@ -134,56 +111,16 @@ const userPermissions = permix.template(({ id: userId }: User) => ({
   },
 }))
 
-async function getUser() {
-  // Imagine that this function is fetching user from database
-  return {
-    id: '1',
-    role: 'editor' as const,
-  }
-}
+declare const user: User
+declare const comment: Comment
 
-// Setup permissions for signed in user
-async function setupPermix() {
-  const user = await getUser()
-  const permissionsMap = {
-    editor: () => editorPermissions(),
-    user: () => userPermissions(user),
-  }
+permix.setup(
+  user.role === 'editor' ? editorPermissions() : userPermissions(user)
+)
 
-  permix.setup(permissionsMap[user.role]())
-}
-
-// Call setupPermix where you need to setup permissions
-setupPermix()
-
-// Check if a user has permission to do something
-const canCreatePost = permix.check('post.create')
-
-async function getComment() {
-  // Imagine that this function is fetching comment from database
-  return {
-    id: '1',
-    content: 'Hello, world!',
-    authorId: '1',
-  }
-}
-
-const comment = await getComment()
-
-const canUpdateComment = permix.check('comment.update', comment)
+permix.check('post.create')
+permix.check('comment.update', comment)
 ```
-
-## Benefits
-
-What are the benefits of using Permix?
-
-- 100% type-safe without writing TypeScript (except for initialization)
-- Single source of truth for your entire app — and for the [AI agents](/docs/agents) writing it
-- Perfect match for TypeScript monorepos
-- Zero dependencies
-- Built-in SSR via [dehydrate / hydrate](/docs/guide/hydration)
-- Relationship-based rules with closures — see [ReBAC patterns](/docs/guide/rebac)
-- Large number of integrations for different frameworks, such as [React](/docs/integrations/react), [Vue](/docs/integrations/vue), [Express](/docs/integrations/express), and more.
 
 ## Core concepts
 
@@ -226,6 +163,4 @@ What are the benefits of using Permix?
   </Card>
 </Cards>
 
-## Ready?
-
-Ready to take Permix to your project? Let's go to the [Quick Start](/docs/quick-start) page.
+Next: [Quick Start](/docs/quick-start).

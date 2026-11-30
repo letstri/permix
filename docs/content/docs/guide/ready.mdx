@@ -1,24 +1,10 @@
 ---
 title: Ready State
-description: Learn how to use the `isReady()` method to check if permissions are ready to use.
+description: Know when permissions are set up with isReady and isReadyAsync
 icon: RiHourglassLine
 ---
 
-## Overview
-
-Sometimes you need to know when permissions are ready to use. For example, you might want to wait for permissions to be ready before rendering a component. That's where the `isReady()` and `isReadyAsync()` methods come in.
-
-<Callout type="warn">
-  `hydrate()` alone does **not** make the instance ready. You must call
-  `setup()` after hydration to restore function-based rules and mark the
-  instance as ready.
-</Callout>
-
-## Usage
-
-### Basic
-
-Permix provides an `isReady()` method to check if permissions have been properly initialized:
+`isReady()` returns `true` once `setup()` has run or initial rules were passed to `createPermix`.
 
 ```ts twoslash
 import { createPermix } from 'permix'
@@ -27,88 +13,36 @@ const permix = createPermix<{
   post: ['create', 'read']
 }>()
 
-console.log(permix.isReady()) // false
+permix.isReady() // false
 
-// After setup completes
-permix.setup({
-  post: {
-    create: true,
-    read: true,
-  },
-})
+permix.setup({ post: { create: true, read: true } })
 
-console.log(permix.isReady()) // true
+permix.isReady() // true
 ```
 
-### Async
+## Waiting for setup
 
-If you need to wait for permissions to be ready in an async context, you can use the `isReadyAsync()` method. This returns a promise that resolves when permissions are ready:
+`isReadyAsync()` returns a promise that resolves once the instance is ready, or right away if it already is. Use it where rules load asynchronously, for example in route middleware.
 
 ```ts
-import { createPermix } from 'permix'
-
-const permix = createPermix<{
-  post: ['create']
-}>()
-
-async function init() {
-  await permix.isReadyAsync()
-  // Permissions are now ready to use
-  const canCreate = permix.check('post.create')
-}
+await permix.isReadyAsync()
+permix.check('post.create')
 ```
 
-### SSR
+## After hydration
 
-This is particularly useful in SSR applications when using function-based permissions, since the dehydration process converts all function permissions to `false` until they are properly rehydrated on the client.
-
-<Callout>
-  Read more about [hydration](/docs/guide/hydration) to learn how to transfer
-  permissions from the server to the client.
-</Callout>
+`hydrate()` alone does not make the instance ready: `isReady()` stays `false` and `isReadyAsync()` stays pending until `setup()` restores the function rules. Hydrated booleans are checkable in the meantime. See [Hydration](/docs/guide/hydration).
 
 ```ts
-// Server instance
-import { createPermix } from 'permix'
-
-const serverPermix = createPermix<{
-  post: [{ name: 'read'; type: { isPublic: boolean } }]
-}>()
-
-serverPermix.setup({
-  post: {
-    read: (post) => !!post?.isPublic,
-  },
-})
-
-const state = serverPermix.dehydrate()
-// { post: { read: false } } — functions evaluated without data
-
-// Client instance (separate from the server)
-const clientPermix = createPermix<{
-  post: [{ name: 'read'; type: { isPublic: boolean } }]
-}>()
-
 clientPermix.hydrate(state)
+clientPermix.isReady() // false
 
-console.log(clientPermix.isReady()) // false
-// Boolean rules from hydration work immediately:
-console.log(clientPermix.check('post.read')) // false
-
-// Restore function-based rules and mark the instance ready
 clientPermix.setup({
-  post: {
-    read: (post) => !!post?.isPublic,
-  },
+  post: { read: (post) => !!post?.isPublic },
 })
-
-console.log(clientPermix.isReady()) // true
-console.log(clientPermix.check('post.read', { isPublic: true })) // true
+clientPermix.isReady() // true
 ```
 
-<Callout>
-  The `ready` event fires **once** on the first `setup()` (or when initial rules
-  are passed to `createPermix`). Register `permix.hook('ready', ...)` before
-  that first `setup()` if you need to react to readiness — not after a later
-  `setup()` on an already-ready instance.
-</Callout>
+## `ready` event
+
+The [`ready` event](/docs/guide/events) fires once, on the first `setup()` or when initial rules are passed. Register `permix.hook('ready', ...)` before that first `setup()`; a later `setup()` on a ready instance does not fire it again.

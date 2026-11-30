@@ -756,4 +756,81 @@ describe('deep rules', () => {
       await expect(promise).resolves.toBeUndefined()
     })
   })
+
+  describe('path resolution', () => {
+    it('should pass string data to a boolean rule', () => {
+      const permix = createPermix<{
+        post: [{ name: 'edit'; type: string }]
+      }>()
+
+      permix.setup({ post: { edit: true } })
+
+      expect(permix.check('post.edit', 'post-1')).toBe(true)
+    })
+
+    it('should not resolve inherited object properties as rules', () => {
+      const permix = createPermix<{ post: ['read'] }>()
+
+      permix.setup({ post: { read: false } })
+
+      for (const path of [
+        'constructor',
+        'post.toString',
+        '__proto__.toString',
+      ]) {
+        // @ts-expect-error -- unknown paths must throw at runtime
+        expect(() => permix.check(path)).toThrow(PermixRuleNotDefinedError)
+      }
+    })
+
+    it('should report only the path in the error', () => {
+      const permix = createPermix<{ post: ['read'] }>()
+
+      permix.setup({ post: { read: false } })
+
+      // @ts-expect-error -- unknown paths must throw at runtime
+      expect(() => permix.check('post.missing', { id: 1 })).toThrow(
+        'Rule "post.missing" is not defined.'
+      )
+    })
+
+    it('should not let hydrated state replace the rules prototype', () => {
+      const permix = createPermix<{ post: ['read'] }>()
+
+      permix.hydrate(
+        JSON.parse('{"post":{"read":true},"__proto__":{"admin":{"x":true}}}')
+      )
+
+      expect(permix.check('post.read')).toBe(true)
+      // @ts-expect-error -- unknown paths must throw at runtime
+      expect(() => permix.check('admin.x')).toThrow(PermixRuleNotDefinedError)
+    })
+  })
+
+  describe('subscribe', () => {
+    it('should notify after setup and hydrate with a fresh snapshot', () => {
+      const permix = createPermix<{ post: ['read'] }>()
+      const initial = permix.getSnapshot()
+      const snapshots: unknown[] = []
+
+      const unsubscribe = permix.subscribe(() => {
+        snapshots.push(permix.getSnapshot())
+      })
+
+      expect(initial).toStrictEqual({ rules: null, isReady: false })
+      expect(permix.getSnapshot()).toBe(initial)
+
+      permix.setup({ post: { read: true } })
+      permix.hydrate({ post: { read: false } })
+      unsubscribe()
+      permix.setup({ post: { read: true } })
+
+      expect(snapshots).toHaveLength(2)
+      expect(snapshots[0]).toMatchObject({ isReady: true })
+      expect(snapshots[1]).toStrictEqual({
+        rules: { post: { read: false } },
+        isReady: true,
+      })
+    })
+  })
 })

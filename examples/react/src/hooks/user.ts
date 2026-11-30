@@ -10,12 +10,16 @@ export function useUser() {
 
   useEffect(() => {
     // Simulate a network request
-    new Promise((resolve) => setTimeout(resolve, 1000)).then(() => {
+    const timeout = setTimeout(() => {
       setUser({
         id: Math.random() < 0.5 ? '1' : '2',
         name: 'John Doe',
       })
-    })
+    }, 1000)
+
+    return () => {
+      clearTimeout(timeout)
+    }
   }, [])
 
   return user

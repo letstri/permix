@@ -1,9 +1,10 @@
 import { cache } from 'react'
 
 import type { Permix as PermixCore } from '../core'
-import { createPermix as createPermixCore, createTemplate } from '../core'
+import { createTemplate } from '../core'
+import { createInstanceFactory } from '../core/adapter'
 import type { Definition } from '../core/definitions'
-import type { PermixHooks, Rules, RulesPaths } from '../core/permix'
+import type { Rules, RulesPaths } from '../core/permix'
 import type { DehydratedState } from '../core/rules'
 
 /**
@@ -47,9 +48,11 @@ import type { DehydratedState } from '../core/rules'
  * @link https://permix.letstri.dev/docs/integrations/next
  */
 export function createPermix<D extends Definition>() {
+  const { create, hook, hookOnce } = createInstanceFactory<D>()
+
   // Per-request isolation: concurrent requests each get their own instance;
   // multiple callers within one request share the same one.
-  const getPermix = cache((): PermixCore<D> => createPermixCore<D>())
+  const getPermix = cache((): PermixCore<D> => create())
 
   function setup(rules: Rules<D>): void {
     getPermix().setup(rules)
@@ -71,20 +74,6 @@ export function createPermix<D extends Definition>() {
 
   function template<T = void>(rules: Rules<D> | ((param: T) => Rules<D>)) {
     return createTemplate<D, T>(rules)
-  }
-
-  function hook<K extends keyof PermixHooks<D>>(
-    name: K,
-    fn: PermixHooks<D>[K]
-  ) {
-    return getPermix().hook(name, fn)
-  }
-
-  function hookOnce<K extends keyof PermixHooks<D>>(
-    name: K,
-    fn: PermixHooks<D>[K]
-  ) {
-    getPermix().hookOnce(name, fn)
   }
 
   return {

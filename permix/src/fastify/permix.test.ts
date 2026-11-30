@@ -384,4 +384,29 @@ describe('key exposure', () => {
     const permix = createPermix<PermissionsDefinition>()
     expect(permix.key).toBeTypeOf('symbol')
   })
+
+  it('should fail closed when a custom onForbidden does not reply', async () => {
+    const permix = createPermix<PermissionsDefinition>({
+      onForbidden: () => {},
+    })
+    const app = Fastify()
+
+    await app.register(
+      permix.setupMiddleware({
+        post: { create: false, read: false, update: false },
+        user: { delete: false },
+      })
+    )
+
+    app.get(
+      '/posts',
+      { preHandler: permix.checkMiddleware('post.read') },
+      async () => ({ secret: true })
+    )
+
+    const response = await app.inject({ method: 'GET', url: '/posts' })
+
+    expect(response.statusCode).toBe(403)
+    expect(response.json()).toStrictEqual({ error: 'Forbidden' })
+  })
 })

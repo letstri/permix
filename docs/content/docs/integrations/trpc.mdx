@@ -1,25 +1,12 @@
 ---
 title: tRPC
-description: Learn how to use Permix with tRPC
+description: Check permissions in tRPC procedures
 icon: RiPlugLine
 ---
 
-## Overview
-
-Permix provides a middleware for tRPC that allows you to easily check permissions in your procedures. The middleware can be created using the `createPermix` function.
-
-<Callout>
-  Before getting started with tRPC integration, make sure you've completed the
-  initial setup steps in the [Quick Start](/docs/quick-start) guide.
-</Callout>
-
-<Steps>
-
-<Step>
+`permix/trpc` puts a Permix instance into the tRPC context and checks permissions with procedure middleware.
 
 ## Setup
-
-Here's a basic example of how to use the Permix middleware with tRPC:
 
 ```ts
 import { initTRPC } from '@trpc/server'
@@ -28,220 +15,84 @@ import { createPermix } from 'permix/trpc'
 interface Post {
   id: string
   authorId: string
-  title: string
-  content: string
 }
 
 interface Context {
-  user: {
-    id: string
-    role: string
-  }
+  user: { id: string }
 }
 
-// Initialize tRPC
 const t = initTRPC.context<Context>().create()
 
-// Create your Permix instance with a custom context key
 const permix = createPermix<{
-  post: ['create', 'read', 'update', 'delete']
+  post: [{ name: 'read'; type: Post }, { name: 'update'; type: Post }]
 }>().contextKey('permissions')
 
-// Create a protected procedure with Permix
-const protectedProcedure = t.procedure.use(({ ctx, next }) => {
-  const isAdmin = ctx.user.role === 'admin'
-
-  return next({
+const protectedProcedure = t.procedure.use(({ ctx, next }) =>
+  next({
     ctx: permix.setupContext({
       post: {
-        create: true,
         read: true,
-        update: isAdmin,
-        delete: isAdmin,
+        update: (post) => post?.authorId === ctx.user.id,
       },
     }),
   })
+)
+
+const router = t.router({
+  getPosts: protectedProcedure
+    .use(permix.checkMiddleware('post.read'))
+    .query(() => getAllPosts()),
 })
 ```
 
-<Callout>
-  Call `.contextKey('name')` on the returned builder to set a custom context key
-  — its literal type is inferred automatically. Omit it to use the default key
-  `'permix'`. Pass `onForbidden` as an option to `createPermix` itself.
-</Callout>
+`checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work with `setupContext`. The middleware around `setupContext` can be async.
 
-</Step>
+## Context key
 
-<Step>
+`.contextKey('name')` sets the context key, and its literal type is inferred. Without it, the key is `'permix'`. Pass options such as `onForbidden` to `createPermix` itself, before `.contextKey()`.
 
-## Checking Permissions
-
-Use the `checkMiddleware` function in your tRPC procedures to check permissions:
+## Check in a procedure
 
 ```ts
 const router = t.router({
-  createPost: protectedProcedure
-    .use(permix.checkMiddleware('post.create'))
-    .mutation(({ input }) => {
-      // Create post logic here
-      return { success: true }
-    }),
-
   updatePost: protectedProcedure
-    .use(permix.checkMiddleware((c) => c('post.read') && c('post.update')))
-    .mutation(({ input }) => {
-      // Update post logic here
+    .input(z.object({ id: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const post = await getPostById(input.id)
+
+      if (!ctx.permissions.check('post.update', post)) {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'You cannot update this post',
+        })
+      }
+
       return { success: true }
     }),
-
-  deletePost: protectedProcedure
-    .use(permix.checkMiddleware('post.delete'))
-    .mutation(({ input }) => {
-      // Delete post logic here
-      return { success: true }
-    }),
 })
 ```
 
-</Step>
+## Forbidden response
 
-<Step>
-
-## Accessing Permix in Procedures
-
-Permix is automatically added to your tRPC context under the key you specified, so you can access it directly:
-
-```ts
-const router = t.router({
-  getPosts: protectedProcedure.query(({ ctx }) => {
-    // Check permissions manually
-    if (ctx.permissions.check('post.read')) {
-      return getAllPosts()
-    }
-
-    throw new TRPCError({
-      code: 'FORBIDDEN',
-      message: 'You do not have permission to read posts',
-    })
-  }),
-})
-```
-
-The `ctx.permissions` object provides:
-
-- `check`: Synchronously check a permission
-- `dehydrate`: Serialize the current rules for client hydration
-- `template`: Create reusable permission templates
-
-</Step>
-
-<Step>
-
-## Using Templates
-
-Permix provides a template helper to create reusable permission rule sets:
-
-```ts
-// Create a template for admin permissions
-const adminTemplate = permix.template({
-  post: {
-    create: true,
-    read: true,
-    update: true,
-    delete: true,
-  },
-})
-
-// Create a template for regular user permissions
-const userTemplate = permix.template({
-  post: {
-    create: true,
-    read: true,
-    update: false,
-    delete: false,
-  },
-})
-
-// Use templates in your middleware
-const protectedProcedure = t.procedure.use(({ ctx, next }) => {
-  return next({
-    ctx: permix.setupContext(
-      ctx.user.role === 'admin' ? adminTemplate() : userTemplate()
-    ),
-  })
-})
-```
-
-</Step>
-
-</Steps>
-
-## Custom Error Handling
-
-By default, the middleware throws a `TRPCError` with code `FORBIDDEN`. You can customize this behavior with the `onForbidden` option, which is a terminal handler — it receives the middleware opts (including `next`) plus the check context, and controls the outcome:
-
-### Throw a Custom Error
+A denied `checkMiddleware` throws a `TRPCError` with code `FORBIDDEN`. Pass `onForbidden` to throw your own error:
 
 ```ts
 const permix = createPermix<Definition>({
-  onForbidden: ({ path, ctx }) => {
+  onForbidden: ({ ctx, path }) => {
     throw new TRPCError({
       code: 'FORBIDDEN',
-      message: `User ${ctx.user.id} doesn't have permission for ${path}`,
+      message: `User ${ctx.user.id} is missing ${path}`,
     })
   },
 }).contextKey('permissions')
 ```
 
-### Allow Through
+The handler receives `ctx`, `next` (return `next()` to let the request through anyway), the checked `path` (`null` for callback checks) and its `data`. If it returns `undefined`, Permix still throws the default error.
 
-You can also let denied requests through by calling `next()`:
+## Hooks
 
-```ts
-const permix = createPermix<Definition>({
-  onForbidden: ({ path, next }) => {
-    console.warn(`Permission denied for ${path}, allowing through`)
-    return next()
-  },
-}).contextKey('permissions')
-```
+Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` fires on every check, and `hookOnce` fires for the first request only. See [Events](/docs/guide/events).
 
-The `onForbidden` handler receives:
+## Example
 
-- `path`: The permission path that was checked (e.g. `'post.create'`)
-- `data`: Optional data passed to the check
-- `ctx`: Your tRPC context object
-- `next`: The middleware `next` function — call it to allow the request through
-
-## Advanced Usage
-
-### Async Permission Rules
-
-You can use async functions in your permission setup:
-
-```ts
-const protectedProcedure = t.procedure.use(async ({ ctx, next }) => {
-  const userPermissions = await getUserPermissions(ctx.user.id)
-
-  return next({
-    ctx: permix.setupContext({
-      post: {
-        create: userPermissions.canCreatePosts,
-        read: userPermissions.canReadPosts,
-        update: userPermissions.canUpdatePosts,
-        delete: userPermissions.canDeletePosts,
-      },
-    }),
-  })
-})
-```
-
-### Hooks
-
-You can register hooks at the factory level to listen for events across all requests:
-
-```ts
-permix.hook('check', ({ path, data }) => {
-  console.log(`Permission checked: ${path}`, data)
-})
-```
+Full example: [examples/express-trpc-react](https://github.com/letstri/permix/tree/main/examples/express-trpc-react).

@@ -1,5 +1,5 @@
-import type { InjectionKey, Ref } from 'vue'
-import { inject, provide, ref } from 'vue'
+import type { ComputedRef, InjectionKey } from 'vue'
+import { computed, inject, provide, shallowRef } from 'vue'
 
 import type { Definition, Permix, Rules } from '../core'
 
@@ -10,7 +10,7 @@ export interface PermixContext<T extends Definition> {
 }
 
 const PERMIX_CONTEXT_KEY = Symbol('vue-permix') as InjectionKey<
-  Ref<PermixContext<any>>
+  ComputedRef<PermixContext<any>>
 >
 
 export function providePermixContext(permix: Permix<any>) {
@@ -20,26 +20,16 @@ export function providePermixContext(permix: Permix<any>) {
     )
   }
 
-  const context = ref({
-    permix,
-    rules: permix.getRules(),
-    isReady: permix.isReady(),
+  const snapshot = shallowRef(permix.getSnapshot())
+
+  provide(
+    PERMIX_CONTEXT_KEY,
+    computed(() => ({ permix, ...snapshot.value }))
+  )
+
+  return permix.subscribe(() => {
+    snapshot.value = permix.getSnapshot()
   })
-
-  provide(PERMIX_CONTEXT_KEY, context)
-
-  const setup = permix.hook('setup', () => {
-    context.value.rules = permix.getRules()
-  })
-
-  const ready = permix.hook('ready', () => {
-    context.value.isReady = permix.isReady()
-  })
-
-  return () => {
-    setup()
-    ready()
-  }
 }
 
 export function usePermixContext<T extends Definition = any>() {
@@ -51,5 +41,5 @@ export function usePermixContext<T extends Definition = any>() {
     )
   }
 
-  return context as Ref<PermixContext<T>>
+  return context as ComputedRef<PermixContext<T>>
 }

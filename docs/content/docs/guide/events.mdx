@@ -1,80 +1,81 @@
 ---
 title: Events
-description: Learn how to handle permission updates in your application
+description: React to permission changes and checks
 icon: RiBroadcastLine
 ---
 
-## Overview
-
-Permix provides an event system that allows you to react to permission changes in your application. Each event provides type-safe data and hooks to register handlers.
-
-## Usage
-
-You can register event handlers using the `hook` and `hookOnce` methods:
+`hook` registers a handler for an event and returns a function that removes it. `hookOnce` runs the handler only the first time.
 
 ```ts
 const permix = createPermix<{
   post: ['create', 'read']
 }>()
 
-// The handler will be called every time setup is executed
-permix.hook('setup', () => {
+const off = permix.hook('setup', () => {
   console.log('Permissions were updated')
 })
 
-// The handler will be called only once
-permix.hookOnce('setup', () => {
-  console.log('Permissions were updated once')
+permix.hookOnce('ready', () => {
+  console.log('Permissions are ready')
 })
 
-// Calling `setup` triggers the `setup` event
-// and `ready` on the first successful setup
-permix.setup({
-  post: {
-    create: true,
-    read: true,
-  },
-})
+permix.setup({ post: { create: true, read: true } }) // fires setup, then ready
 ```
 
-Available events:
+| Event | Fires |
+| --- | --- |
+| `setup` | On every `setup()` and `hydrate()`. Use it to refresh UI or caches. |
+| `ready` | Once, when the instance first becomes ready: the first `setup()`, or initial rules passed to `createPermix`. `hydrate()` does not fire it. |
+| `check` | Before every `check()`, with `{ path, data }`. Use it for logging or debugging. |
 
-- `setup` - Triggered when permissions are updated through the `setup` method or `hydrate()`.
-- `ready` - Triggered **once** when the instance first becomes ready (first `setup()`, or initial rules passed to `createPermix`). Later `setup()` calls do not fire `ready` again. `hydrate()` alone does not trigger `ready`.
-- `check` - Triggered every time `check()` is called. The handler receives a context object with `path` and `data`.
+## Check event
 
-Use the `setup` event when UI or caches should refresh after every permission change. Use `ready` only for one-time bootstrap (for example, hiding a global loading shell). Use `check` for logging, analytics, or debugging permission evaluations.
-
-## Check Event
-
-The `check` event fires before every permission evaluation and provides the path and data being checked:
+`path` is the checked path, or `null` for the callback form of `check()`.
 
 ```ts
+permix.hook('check', ({ path, data }) => {
+  console.log('Checking', path, data)
+})
+
+permix.check('post.edit', { authorId: '1' }) // Checking post.edit { authorId: '1' }
+permix.check((c) => c('post.create')) // Checking null undefined
+```
+
+## Server adapters and Next.js
+
+Server adapters (`permix/express`, `permix/hono`, `permix/trpc`, …) and `permix/next` create a fresh instance for every request. Their `hook` and `hookOnce` register handlers on the factory, and every request's instance forwards its `setup`, `ready` and `check` events to them.
+
+```ts
+import { createPermix } from 'permix/express'
+
 const permix = createPermix<{
-  post: ['create', { name: 'edit'; type: { authorId: string }; required: true }]
+  post: ['create', 'read']
 }>()
 
-permix.hook('check', ({ path, data }) => {
-  console.log(`Checking permission: ${path}`, data)
+permix.hook('ready', () => {
+  console.log('Permissions are ready for this request')
 })
-
-permix.setup({
-  post: {
-    create: true,
-    edit: (post) => post.authorId === currentUserId,
-  },
-})
-
-permix.check('post.create')
-// logs: Checking permission: post.create undefined
-
-permix.check('post.edit', { authorId: '1' })
-// logs: Checking permission: post.edit { authorId: '1' }
 ```
 
-When using the callback form of `check()`, `path` will be `null`:
+So `setup` and `ready` fire once per request, and a `hookOnce` handler fires only for the first request. With `permix/next`, register hooks at module scope next to `createPermix`, not inside a request.
+
+## Subscribing to state
+
+`subscribe` runs a listener after every `setup()` and `hydrate()`, once rules and readiness are updated. `getSnapshot()` returns the same `{ rules, isReady }` object until the next change, so an identity check detects updates.
 
 ```ts
-permix.check((c) => c('post.create') && c('post.edit', { authorId: '1' }))
-// logs: Checking permission: null undefined
+const unsubscribe = permix.subscribe(() => {
+  const { rules, isReady } = permix.getSnapshot()
+  console.log('Permissions changed', { rules, isReady })
+})
+```
+
+The React, Vue, Solid and Svelte bindings use this API to re-render. It also fits React's `useSyncExternalStore`:
+
+```tsx
+const snapshot = useSyncExternalStore(
+  permix.subscribe,
+  permix.getSnapshot,
+  permix.getSnapshot
+)
 ```

@@ -1,26 +1,14 @@
 ---
 title: Svelte
-description: Learn how to use Permix with Svelte applications
+description: Check permissions in Svelte 5 with a provider, a hook and a Check component
 icon: RiSvelteLine
 ---
 
-## Overview
-
-Permix provides official Svelte integration through the `PermixProvider` component and `usePermix` hook. This allows you to manage permissions reactively in your Svelte app using runes.
-
-<Callout>
-  Before getting started with Svelte integration, make sure you've completed the
-  initial setup steps in the [Quick Start](/docs/quick-start) guide. Svelte
-  integration requires Svelte 5.
-</Callout>
-
-<Steps>
-
-<Step>
+`permix/svelte` gives you `PermixProvider`, a `usePermix` hook and a `Check` component built on runes. It requires Svelte 5.
 
 ## Setup
 
-First, wrap your application with the `PermixProvider`:
+Wrap your app with `PermixProvider`:
 
 ```svelte title="App.svelte"
 <script lang="ts">
@@ -35,18 +23,9 @@ First, wrap your application with the `PermixProvider`:
 </PermixProvider>
 ```
 
-<Callout>
-  Remember to always pass the same Permix instance to both the `PermixProvider`
-  and `usePermix` hook to maintain type safety.
-</Callout>
+## usePermix
 
-</Step>
-
-<Step>
-
-## Hook
-
-For checking permissions in your components, you can use the `usePermix` hook. And to avoid importing the hook and Permix instance in every component, you can create a custom utility:
+Wrap `usePermix` in your own hook so components don't import the instance:
 
 ```ts title="lib/use-permissions.ts"
 import { usePermix } from 'permix/svelte'
@@ -57,88 +36,47 @@ export function usePermissions() {
 }
 ```
 
-</Step>
+`usePermix` checks against the instance from the nearest `PermixProvider`; the `permix` argument only provides the types. `isReady` is a reactive getter, so read it from the returned object instead of destructuring it:
 
-<Step>
+```svelte title="Page.svelte"
+<script lang="ts">
+  import { usePermissions } from './lib/use-permissions'
 
-## Components
+  let { post } = $props()
+  const permissions = usePermissions()
+</script>
 
-If you prefer using components, you can import the `createComponents` function from `permix/svelte` and create checking components:
+{#if !permissions.isReady}
+  <div>Loading permissions...</div>
+{:else if permissions.check('post.edit', post)}
+  <button>Edit Post</button>
+{/if}
+```
+
+## Check component
+
+Create a `Check` component with `createComponents`:
 
 ```ts title="lib/permix.ts"
 import { createComponents } from 'permix/svelte'
 
-// ...
-
 export const { Check } = createComponents(permix)
 ```
 
-And then you can use the `Check` component in your components. The default content is rendered when a user has permission, and the `otherwise` snippet is rendered when they don't:
-
 ```svelte title="Page.svelte"
-<script lang="ts">
-  import { Check } from './lib/permix'
-</script>
-
-<!--
-  reverse: Will flip the logic of the permission check
-  otherwise: Will show this if a user doesn't have permission
--->
-<Check path="post.create" reverse>
-  Will show this if a user has permission
+<Check path="post.edit" data={post}>
+  <button>Edit Post</button>
   {#snippet otherwise()}
-    Will show this if a user doesn't have permission
+    You can't edit this post
   {/snippet}
 </Check>
 ```
 
-</Step>
-
-<Step>
-
-## Usage
-
-Use the `usePermix` hook and checking components in your components:
-
-```svelte title="Page.svelte"
-<script lang="ts">
-  import { usePermix } from 'permix/svelte'
-  import { permix } from './lib/permix'
-  import { Check } from './lib/permix'
-
-  let { post } = $props()
-
-  const permissions = usePermix(permix)
-</script>
-
-<div>
-  {#if !permissions.isReady}
-    <div>Loading permissions...</div>
-  {:else if permissions.check('post.edit', post)}
-    <button>Edit Post</button>
-  {:else}
-    <p>You don't have permission to edit this post</p>
-  {/if}
-
-  <Check path="post.create">
-    Can I create a post inside the Check component?
-  </Check>
-</div>
-```
-
-<Callout>
-  `usePermix` returns an object with a reactive `isReady` getter and a `check`
-  method. Access them directly on the returned object (for example
-  `permissions.isReady`) to keep reactivity — don't destructure `isReady`.
-</Callout>
-
-</Step>
-
-<Step>
+Pass `reverse` to render the default content when the check fails.
 
 ## Hydration
 
-For SSR, wrap the app with `PermixHydrate` and pass the dehydrated server state. Call `permix.setup()` on the client afterward to restore function-based rules and set `isReady`:
+Wrap the app with `PermixHydrate` to restore server state, then call `setup()` on the client to restore function rules and mark the instance ready:
 
 ```svelte title="App.svelte"
 <script lang="ts">
@@ -165,8 +103,8 @@ For SSR, wrap the app with `PermixHydrate` and pass the dehydrated server state.
 </PermixProvider>
 ```
 
-See the [Hydration guide](/docs/guide/hydration).
+During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share rules. Read permissions through `usePermix` and `Check` there: a direct `permix.check()` on the module-level instance does not see the hydrated state on the server. See the [Hydration guide](/docs/guide/hydration).
 
-</Step>
+## Example
 
-</Steps>
+See the [Svelte example](https://github.com/letstri/permix/tree/main/examples/svelte).

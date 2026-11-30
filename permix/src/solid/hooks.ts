@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'solid-js'
 
 import type { Definition, Permix, Rules } from '../core'
-import { createCheck } from '../core'
+import { PermixNotReadyError } from '../core'
 
 export interface PermixContext<T extends Definition> {
   permix: Permix<T>
@@ -26,17 +26,23 @@ export function usePermixContext() {
 /**
  * Access Permix check and readiness state inside a Solid component.
  *
+ * Checks run against the instance from the nearest `<PermixProvider>` (or
+ * `<PermixHydrate>` during SSR); the `permix` argument only types the result.
+ *
  * @link https://permix.letstri.dev/docs/integrations/solid
  */
 export function usePermix<T extends Definition>(
-  permix: Pick<Permix<T>, 'getRules' | 'check'>
+  _permix: Pick<Permix<T>, 'getRules' | 'check'>
 ) {
-  const context = usePermixContext()
+  const context = usePermixContext() as PermixContext<T>
 
-  const check: Permix<T>['check'] = (...args) =>
-    createCheck<T>(
-      () => (context.rules ?? permix.getRules()) as Rules<T> | null
-    )(...args)
+  // Reading `rules` keeps the caller reactive to `setup()`/`hydrate()`.
+  const check: Permix<T>['check'] = (...args) => {
+    if (!context.rules) {
+      throw new PermixNotReadyError()
+    }
+    return context.permix.check(...args)
+  }
 
   return { check, isReady: () => context.isReady }
 }

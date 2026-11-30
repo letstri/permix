@@ -341,3 +341,63 @@ describe('checkMiddleware without setupMiddleware', () => {
     })
   })
 })
+
+describe('adapter-level hooks', () => {
+  it('should fire setup, ready and check for every request', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+    const events: string[] = []
+    permix.hook('setup', () => events.push('setup'))
+    permix.hook('ready', () => events.push('ready'))
+    permix.hook('check', ({ path }) => events.push(`check:${path}`))
+
+    const app = new Hono()
+    app.use(
+      permix.setupMiddleware({
+        post: { create: true, read: false, update: false },
+        user: { delete: false },
+      })
+    )
+    app.get('/posts', permix.checkMiddleware('post.create'), (c) =>
+      c.json({ success: true })
+    )
+
+    await app.request('/posts')
+    await app.request('/posts')
+
+    expect(events).toStrictEqual([
+      'setup',
+      'ready',
+      'check:post.create',
+      'setup',
+      'ready',
+      'check:post.create',
+    ])
+  })
+})
+
+describe('fail closed', () => {
+  it('should respond with the default 403 when a custom onForbidden returns nothing', async () => {
+    const permix = createPermix<PermissionsDefinition>({
+      onForbidden: () => undefined as unknown as Response,
+    })
+    const app = new Hono()
+    let handled = false
+
+    app.use(
+      permix.setupMiddleware({
+        post: { create: false, read: false, update: false },
+        user: { delete: false },
+      })
+    )
+    app.post('/posts', permix.checkMiddleware('post.create'), (c) => {
+      handled = true
+      return c.json({ success: true })
+    })
+
+    const res = await app.request('/posts', { method: 'POST' })
+
+    expect(handled).toBe(false)
+    expect(res.status).toBe(403)
+    await expect(res.json()).resolves.toStrictEqual({ error: 'Forbidden' })
+  })
+})

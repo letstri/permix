@@ -1,25 +1,14 @@
 ---
 title: React
-description: Learn how to use Permix with React applications
+description: Check permissions in React with a provider, a hook and a Check component
 icon: RiReactjsLine
 ---
 
-## Overview
-
-Permix provides official React integration through the `PermixProvider` component and `usePermix` hook. This allows you to manage permissions reactively in your React app.
-
-<Callout>
-  Before getting started with React integration, make sure you've completed the
-  initial setup steps in the [Quick Start](/docs/quick-start) guide.
-</Callout>
-
-<Steps>
-
-<Step>
+`permix/react` gives you `PermixProvider`, a `usePermix` hook and a `Check` component that re-render when permissions change.
 
 ## Setup
 
-First, wrap your application with the `PermixProvider`:
+Wrap your app with `PermixProvider`:
 
 ```tsx title="App.tsx"
 import { PermixProvider } from 'permix/react'
@@ -34,18 +23,9 @@ function App() {
 }
 ```
 
-<Callout>
-  Remember to always pass the same Permix instance to both the `PermixProvider`
-  and `usePermix` hook to maintain type safety.
-</Callout>
+## usePermix
 
-</Step>
-
-<Step>
-
-## Hook
-
-For checking permissions in your components, you can use the `usePermix` hook. And to avoid importing the hook and Permix instance in every component, you can create a custom hook:
+Wrap `usePermix` in your own hook so components don't import the instance:
 
 ```tsx title="hooks/use-permissions.ts"
 import { usePermix } from 'permix/react'
@@ -56,84 +36,42 @@ export function usePermissions() {
 }
 ```
 
-</Step>
-
-<Step>
-
-## Components
-
-If you prefer using components, you can import the `createComponents` function from `permix/react` and create checking components:
-
-```ts title="lib/permix.ts"
-import { createComponents } from 'permix/react'
-
-// ...
-
-export const { Check } = createComponents(permix)
-```
-
-And then you can use the `Check` component in your components:
+`usePermix` checks against the instance from the nearest `PermixProvider`; the `permix` argument only provides the types.
 
 ```tsx title="page.tsx"
-export default function Page() {
-  return (
-    <Check
-      path="entity.action"
-      data={data}
-      otherwise={<p>Will show this if a user doesn't have permission</p>}
-      reverse
-    >
-      Will show this if a user has permission
-    </Check>
-  )
-}
-```
-
-</Step>
-
-<Step>
-
-## Usage
-
-Use the `usePermix` hook and checking components in your components:
-
-```tsx title="page.tsx"
-import { usePermix } from 'permix/react'
-import { permix } from './lib/permix'
-import { Check } from './lib/permix-components'
-
 export default function Page() {
   const post = usePost()
-  const { check, isReady } = usePermix(permix)
+  const { check, isReady } = usePermissions()
 
   if (!isReady) {
     return <div>Loading permissions...</div>
   }
 
-  const canEdit = check('post.edit', post)
-
-  return (
-    <div>
-      {canEdit ? (
-        <button>Edit Post</button>
-      ) : (
-        <p>You don't have permission to edit this post</p>
-      )}
-      <Check path="post.create">
-        Can I create a post inside the Check component?
-      </Check>
-    </div>
-  )
+  return check('post.edit', post) ? <button>Edit Post</button> : null
 }
 ```
 
-</Step>
+## Check component
 
-<Step>
+Create a `Check` component with `createComponents`:
+
+```ts title="lib/permix.ts"
+import { createComponents } from 'permix/react'
+
+export const { Check } = createComponents(permix)
+```
+
+```tsx title="page.tsx"
+<Check path="post.edit" data={post} otherwise={<p>You can't edit this post</p>}>
+  <button>Edit Post</button>
+</Check>
+```
+
+Pass `reverse` to render the children when the check fails.
 
 ## Hydration
 
-For SSR applications, use `PermixHydrate` to restore dehydrated server state on the client. `hydrate()` does not mark the instance ready and cannot restore function-based rules — call `setup()` on the client with the full rule set (usually in the same place you restore the session):
+Wrap the app with `PermixHydrate` to restore server state, then call `setup()` on the client to restore function rules and mark the instance ready:
 
 ```tsx title="App.tsx"
 import { useEffect } from 'react'
@@ -157,23 +95,10 @@ function App({ dehydratedState }: { dehydratedState: DehydratedState<any> }) {
 }
 ```
 
-<Callout type="warn">
-  If this tree also renders on the server, create the Permix instance per
-  request there. A module-level instance is shared by every request: concurrent
-  renders can overwrite each other's hydrated rules, and `permix.check()`
-  outside React sees whichever request hydrated last.
-</Callout>
+During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share rules. Read permissions through `usePermix` and `Check` there: a direct `permix.check()` on the module-level instance does not see the hydrated state on the server.
 
-See the [Hydration guide](/docs/guide/hydration) and framework-specific pages for [Next.js](/docs/integrations/next) and [TanStack Start](/docs/integrations/tanstack-start).
-
-</Step>
-
-<Step>
+See the [Hydration guide](/docs/guide/hydration), [Next.js](/docs/integrations/next) and [TanStack Start](/docs/integrations/tanstack-start).
 
 ## Example
 
-You can find the example of the React integration [here](https://github.com/letstri/permix/tree/main/examples/react).
-
-</Step>
-
-</Steps>
+See the [React example](https://github.com/letstri/permix/tree/main/examples/react).

@@ -1,36 +1,21 @@
 ---
 title: NestJS
-description: Learn how to use Permix with NestJS
+description: Check permissions in NestJS with a guard and a decorator
 icon: RiHexagonLine
 ---
 
-## Overview
-
-Set up permissions per request with a guard, enforce them with a `@Check` decorator. Create the factory with `createPermix` from `permix/nest`.
-
-<Callout>
-  Before getting started with the NestJS integration, make sure you've completed
-  the initial setup steps in the [Quick Start](/docs/quick-start) guide.
-</Callout>
-
-<Steps>
-
-<Step>
+`permix/nest` sets up permissions per request with a guard and enforces them with a `@Check` decorator. It works with the Express and Fastify adapters.
 
 ## Setup
 
-Create a factory and register its guard as a global `APP_GUARD`.
-
 ```ts
-import { Module } from '@nestjs/common'
+import { Controller, Get, Module, Post } from '@nestjs/common'
 import { APP_GUARD } from '@nestjs/core'
 import { createPermix } from 'permix/nest'
 
 interface Post {
   id: string
   authorId: string
-  title: string
-  content: string
 }
 
 export const permix = createPermix<{
@@ -41,17 +26,34 @@ export const permix = createPermix<{
   ]
 }>()
 
+@Controller('posts')
+export class PostsController {
+  @Get()
+  @permix.Check('post.read')
+  findAll() {
+    return { posts: getAllPosts() }
+  }
+
+  @Post()
+  @permix.Check('post.create')
+  create() {
+    return { success: true }
+  }
+}
+
 @Module({
+  controllers: [PostsController],
   providers: [
     {
       provide: APP_GUARD,
-      useValue: permix.guard(({ req }) => {
-        // You can access req.user or other properties to determine permissions
+      useValue: permix.guard(async ({ req }) => {
+        const user = req.user
+
         return {
           post: {
-            create: true,
+            create: !!user,
             read: true,
-            update: false,
+            update: (post) => post?.authorId === user?.id,
           },
         }
       }),
@@ -61,14 +63,56 @@ export const permix = createPermix<{
 export class AppModule {}
 ```
 
-<Callout>
-  `permix.guard(...)` sets up the instance, `@Check` enforces it. A `@Check`
-  with no guard on the request throws `PermixNotFoundError` — it never passes
-  unchecked. Works with the Express and Fastify adapters; non-HTTP contexts
-  (RPC, WebSockets, GraphQL) are skipped.
+`guard` also accepts a plain rules object. `@Check` takes the same arguments as [`check`](/docs/guide/check) and works on a handler or a whole controller; a handler-level `@Check` overrides the controller's. [Templates](/docs/guide/template) work in the guard callback.
+
+## Check in a handler
+
+```ts
+import { ForbiddenException, Param, Put, Req } from '@nestjs/common'
+import type { Request } from 'express'
+
+@Put(':id')
+async update(@Param('id') id: string, @Req() req: Request) {
+  const post = await getPostById(id)
+
+  if (!permix.getOrThrow(req).check('post.update', post)) {
+    throw new ForbiddenException({ error: 'You cannot update this post' })
+  }
+
+  return { success: true }
+}
+```
+
+`get(req)` returns `null` when the guard has not run; `getOrThrow(req)` throws `PermixNotFoundError` instead. `req` is untyped in the guard callback and `onForbidden` because Nest's HTTP adapters share no request type, so annotate your own `@Req()` parameters.
+
+## Forbidden response
+
+A denied `@Check` throws `ForbiddenException` with `{ error: 'Forbidden' }`. Pass `onForbidden` to throw your own error:
+
+```ts
+const permix = createPermix<Definition>({
+  onForbidden: ({ path }) => {
+    throw new ForbiddenException({ error: `Missing permission: ${path}` })
+  },
+})
+```
+
+The handler receives `req`, the Nest `ExecutionContext` as `context`, the checked `path` (`null` for callback checks) and its `data`.
+
+<Callout type="warn">
+  `onForbidden` must throw. Do not write to the response: if the handler returns
+  normally, Nest still raises its own `ForbiddenException`.
 </Callout>
 
-Registering the guard per route instead of globally? Put `@UseGuards` above `@Check` so it runs first:
+## Hooks
+
+Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` fires on every check, and `hookOnce` fires for the first request only. See [Events](/docs/guide/events).
+
+## Guard order
+
+`@Check` only enforces, so the guard must run first. A `@Check` without the guard throws `PermixNotFoundError` and never passes unchecked. The guard skips non-HTTP contexts (RPC, WebSockets, GraphQL).
+
+To register the guard per route instead of globally, put `@UseGuards` above `@Check`:
 
 ```ts
 @Get()
@@ -77,197 +121,11 @@ Registering the guard per route instead of globally? Put `@UseGuards` above `@Ch
 findAll() {}
 ```
 
-`req` is untyped inside the guard callback and `onForbidden`, since Nest's HTTP adapters share no request type. Annotate your own `@Req()` parameters:
-
-```ts
-import type { Request } from 'express'
-
-@Get()
-findAll(@Req() req: Request) {
-  return permix.getOrThrow(req).check('post.read')
-}
-```
-
-</Step>
-
-<Step>
-
-## Checking Permissions
-
-Use `@Check` on a handler or controller:
-
-```ts
-import { Controller, Delete, Get, Post, Put } from '@nestjs/common'
-import { permix } from './permix'
-
-@Controller('posts')
-export class PostsController {
-  @Post()
-  @permix.Check('post.create')
-  create() {
-    return { success: true }
-  }
-
-  @Put(':id')
-  @permix.Check((c) => c('post.read') && c('post.update'))
-  update() {
-    return { success: true }
-  }
-
-  @Delete(':id')
-  @permix.Check('post.~all')
-  remove() {
-    return { success: true }
-  }
-
-  @Get()
-  @permix.Check('post.~any')
-  findAll() {
-    return { posts: getAllPosts() }
-  }
-}
-```
-
-</Step>
-
-<Step>
-
-## Accessing Permix Directly
-
-Access the instance in a handler with `getOrThrow`:
-
-```ts
-@Get()
-findAll(@Req() req: Request) {
-  const { check } = permix.getOrThrow(req)
-
-  if (check('post.read')) {
-    return { posts: getAllPosts() }
-  }
-
-  throw new ForbiddenException({
-    error: 'You do not have permission to read posts',
-  })
-}
-```
-
-Entity (ReBAC) checks run here, after the resource is loaded:
-
-```ts
-@Put(':id')
-async update(@Param('id') id: string, @Req() req: Request) {
-  const post = await getPostById(id)
-  const { check } = permix.getOrThrow(req)
-
-  if (!check('post.update', post)) {
-    throw new ForbiddenException({ error: 'You cannot update this post' })
-  }
-
-  return { success: true }
-}
-```
-
-</Step>
-
-<Step>
-
-## Using Templates
-
-Reusable rule sets:
-
-```ts
-const adminTemplate = permix.template({
-  post: {
-    create: true,
-    read: true,
-    update: true,
-  },
-})
-
-{
-  provide: APP_GUARD,
-  useValue: permix.guard(({ req }) => {
-    if (req.user?.role === 'admin') {
-      return adminTemplate()
-    }
-
-    return {
-      post: {
-        create: false,
-        read: true,
-        update: false,
-      },
-    }
-  }),
-}
-```
-
-</Step>
-
-</Steps>
-
-## Custom Error Handling
-
-A denied `@Check` throws `ForbiddenException` with `{ error: 'Forbidden' }`. Override it with `onForbidden`:
-
 <Callout type="warn">
-  `onForbidden` must throw. Unlike the Express integration, do not write to the
-  response directly — returning normally lets Nest raise its own
-  `ForbiddenException` on top of whatever you sent.
+  Global guards run in registration order. Register your auth guard before the
+  Permix guard, or `req.user` is still undefined in the guard callback.
 </Callout>
 
-```ts
-const permix = createPermix<Definition>({
-  onForbidden: ({ path }) => {
-    throw new ForbiddenException({
-      error: `You don't have permission for ${path}`,
-    })
-  },
-})
-```
-
-The `onForbidden` handler receives:
-
-- `req`: The HTTP request object (Express or Fastify)
-- `context`: Nest `ExecutionContext`
-- `path`: The permission path that was checked (or `null` for callback checks)
-- `data`: Optional entity data passed to the check
-
-## Advanced Usage
-
-### Async Permission Rules
-
-The guard callback can be async:
-
-```ts
-permix.guard(async ({ req }) => {
-  const userPermissions = await getUserPermissions(req.user.id)
-
-  return {
-    post: {
-      create: userPermissions.canCreatePosts,
-      read: userPermissions.canReadPosts,
-      update: userPermissions.canUpdatePosts,
-    },
-  }
-})
-```
-
-<Callout type="warn">
-  Global guards run in registration order. Register your auth guard *before* the
-  Permix guard, or `req.user` is still undefined when the callback runs.
-</Callout>
-
-### Hooks
-
-Factory-level hooks fire for every request:
-
-```ts
-permix.hook('check', ({ path, data }) => {
-  console.log(`Permission checked: ${path}`, data)
-})
-```
-
-### Example
+## Example
 
 Full example: [examples/nest](https://github.com/letstri/permix/tree/main/examples/nest).

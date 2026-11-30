@@ -10,6 +10,7 @@ Docs: https://permix.letstri.dev/docs/integrations/react
 
 ```tsx
 import { PermixProvider } from 'permix/react'
+
 import { permix } from './lib/permix'
 
 export function App() {
@@ -34,6 +35,7 @@ permix.setup(roleRulesFor(user))
 ```ts
 // hooks/use-permissions.ts
 import { usePermix } from 'permix/react'
+
 import { permix } from '../lib/permix'
 
 export function usePermissions() {
@@ -53,7 +55,7 @@ function EditButton({ post }) {
 }
 ```
 
-Pass the **same** `permix` instance to `PermixProvider` and `usePermix`.
+Pass the **same** `permix` instance to `PermixProvider` and `usePermix`. Checks always run against the provider's instance; the `usePermix` argument only provides types.
 
 ### Declarative `Check` component
 
@@ -86,6 +88,7 @@ Docs: https://permix.letstri.dev/docs/integrations/vue
 ```vue
 <script setup lang="ts">
 import { PermixProvider } from 'permix/vue'
+
 import { permix } from './lib/permix'
 </script>
 
@@ -187,6 +190,8 @@ function App({
 ```
 
 Run client `permix.setup(...)` where you restore the session (e.g. after `PermixHydrate` mounts or in the same auth effect).
+
+During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share state. On the server, read permissions through `usePermix` / `Check`, not a direct `permix.check()` on the module-level instance.
 
 If the same tree renders on the server, use a per-request instance there — a module-level instance is shared across concurrent requests.
 

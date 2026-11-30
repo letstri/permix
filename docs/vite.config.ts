@@ -22,6 +22,13 @@ export default defineConfig({
       preset: 'vercel',
     }),
   ],
+  environments: {
+    ssr: {
+      // Prefer ESM builds: lucide-react's `node` export is CJS, and its bundled
+      // `require('react')` loads a second React copy during prerender.
+      resolve: { conditions: ['module'] },
+    },
+  },
   resolve: {
     tsconfigPaths: true,
     alias: {

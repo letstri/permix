@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { Check, setupPermix } from '$lib/permix';
-	import { usePermissions } from '$lib/permissions';
-	import { usePosts } from '$lib/posts';
-	import { useUser } from '$lib/user.svelte';
+	import { Check, setupPermix } from '#lib/permix.js';
+	import { usePermissions } from '#lib/permissions.js';
+	import { usePosts } from '#lib/posts.js';
+	import { useUser } from '#lib/user.svelte.js';
 
 	const user = useUser();
 	const permissions = usePermissions();
