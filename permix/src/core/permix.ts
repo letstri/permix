@@ -56,15 +56,14 @@ export type SpecialPath<
   Prefix extends string = '',
   N extends unknown[] = Depth,
 > = N extends [unknown, ...infer Rest]
-  ?
-      | `${Prefix}${SpecialSymbol}`
-      | (D extends readonly Action[]
-          ? never
-          : {
-              [K in keyof D & string]: D[K] extends Definition
-                ? SpecialPath<D[K], `${Prefix}${K}.`, Rest>
-                : never
-            }[keyof D & string])
+  ? | `${Prefix}${SpecialSymbol}`
+    | (D extends readonly Action[]
+        ? never
+        : {
+            [K in keyof D & string]: D[K] extends Definition
+              ? SpecialPath<D[K], `${Prefix}${K}.`, Rest>
+              : never
+          }[keyof D & string])
   : never
 
 export type DataAtPath<

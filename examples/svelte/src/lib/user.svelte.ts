@@ -9,12 +9,16 @@ let user = $state<User | null>(null)
 
 export function useUser() {
   onMount(() => {
-    new Promise<void>((resolve) => setTimeout(resolve, 1000)).then(() => {
+    const timeout = setTimeout(() => {
       user = {
         id: Math.random() < 0.5 ? '1' : '2',
         name: 'John Doe',
       }
-    })
+    }, 1000)
+
+    return () => {
+      clearTimeout(timeout)
+    }
   })
 
   return {

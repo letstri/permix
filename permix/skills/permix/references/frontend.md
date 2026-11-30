@@ -10,6 +10,7 @@ Docs: https://permix.letstri.dev/docs/integrations/react
 
 ```tsx
 import { PermixProvider } from 'permix/react'
+
 import { permix } from './lib/permix'
 
 export function App() {
@@ -34,6 +35,7 @@ permix.setup(roleRulesFor(user))
 ```ts
 // hooks/use-permissions.ts
 import { usePermix } from 'permix/react'
+
 import { permix } from '../lib/permix'
 
 export function usePermissions() {
@@ -86,6 +88,7 @@ Docs: https://permix.letstri.dev/docs/integrations/vue
 ```vue
 <script setup lang="ts">
 import { PermixProvider } from 'permix/vue'
+
 import { permix } from './lib/permix'
 </script>
 

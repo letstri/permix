@@ -25,9 +25,7 @@ export default function App() {
 
   useEffect(() => {
     if (canReadUser) {
-      trpc.userList.query().then((users) => {
-        setUsers(users)
-      })
+      trpc.userList.query().then(setUsers).catch(console.error)
     }
   }, [canReadUser])
 
