@@ -1,18 +1,85 @@
 ---
 title: Quick Start
-description: A quick start guide to start using Permix and validating your permissions
+description: Install Permix, define a schema, and check your first permission
 icon: RiPlayLargeLine
 ---
 
-## Try Permix
+Install Permix, describe your permissions, and check them. To try it first, open the [Permix sandbox](https://stackblitz.com/edit/permix-sandbox?file=src%2Fmain.ts&terminal=dev).
 
-Want to explore Permix before installing? Try our interactive sandbox environment where you can experiment with type-safe permissions management right in your browser.
+## Installation
 
-[Try Permix Sandbox](https://stackblitz.com/edit/permix-sandbox?file=src%2Fmain.ts&terminal=dev)
+<Steps>
+
+<Step>
+
+### Install the package
+
+```package-install
+permix
+```
+
+</Step>
+
+<Step>
+
+### Create an instance
+
+Pass your permission schema as the generic of `createPermix`. See the [instance guide](/docs/guide/instance) for options.
+
+```ts title="/lib/permix.ts"
+import { createPermix } from 'permix'
+
+export const permix = createPermix<{
+  post: ['create', 'read', 'update', 'delete']
+}>()
+```
+
+</Step>
+
+<Step>
+
+### Set up rules
+
+Call `setup` wherever you know the current user:
+
+```ts title="/lib/permix.ts"
+export function setupPermissions() {
+  permix.setup({
+    post: {
+      create: true,
+      read: true,
+      update: true,
+      delete: false,
+    },
+  })
+}
+```
+
+</Step>
+
+<Step>
+
+### Check permissions
+
+```ts
+permix.check('post.create') // true
+```
+
+</Step>
+
+</Steps>
+
+Next, read the core guides:
+
+- [Instance](/docs/guide/instance): schema, `ValidateDefinition`, `MergePermix`, `$inferPath`
+- [Setup](/docs/guide/setup): rules, `createRules`, type-based callbacks
+- [Check](/docs/guide/check): paths, `~all` / `~any`, errors
+- [Template](/docs/guide/template): reusable role presets
+- [Hydration](/docs/guide/hydration) and [Ready state](/docs/guide/ready): SSR and async bootstrap
 
 ## Installation via Agents
 
-Using Claude Code, Cursor, or another agent that supports skills? Add Permix skills, then hand it this prompt to set up permissions for you:
+With Claude Code, Cursor, or another agent that supports skills, add the Permix skills and give it this prompt:
 
 ```bash
 npx skills add letstri/permix
@@ -36,158 +103,70 @@ Install and set up a base Permix architecture for this project.
    guides in the Permix skill for conventions and API shape.
 ```
 
-More prompts, `AGENTS.md` conventions, and how the types keep agent-written code honest: see [AI Agents](/docs/agents). Or continue with the manual installation below.
-
-## Installation
-
-<Steps>
-
-<Step>
-
-### Install a package
-
-Typically you'll need to install Permix using your package manager:
-
-```package-install
-permix
-```
-
-</Step>
-
-<Step>
-
-### Create an instance
-
-To create a base instance, you need to provide a schema as a generic type to `createPermix` function that defines your permissions:
-
-```ts title="/lib/permix.ts"
-import { createPermix } from 'permix'
-
-export const permix = createPermix<{
-  post: ['create', 'read', 'update', 'delete']
-}>()
-
-// ...
-```
-
-Learn more about features and configuration of instances in the [instance guide](/docs/guide/instance).
-
-</Step>
-
-<Step>
-
-### Setup your permissions
-
-You can setup your permissions by calling `setup` method on your instance in any place you want:
-
-```ts title="/lib/permix.ts"
-// ...
-
-// Call setupPermissions in your application
-export function setupPermissions() {
-  permix.setup({
-    post: {
-      create: true,
-      read: true,
-      update: true,
-      delete: false,
-    },
-  })
-}
-```
-
-</Step>
-
-<Step>
-
-### Check permissions
-
-After setup, you can use `check` method to check available permissions:
-
-```ts
-permix.check('post.create') // true
-```
-
-</Step>
-
-<Step>
-
-### Finish
-
-That's it! 🎉
-
-You've now got a basic setup of Permix. Next, read the core guides:
-
-- [Instance](/docs/guide/instance) — schema, `ValidateDefinition`, `MergePermix`, `$inferPath`
-- [Setup](/docs/guide/setup) — rules, `createRules`, type-based callbacks
-- [Check](/docs/guide/check) — paths, `~all` / `~any`, errors
-- [Template](/docs/guide/template) — reusable role presets
-- [Hydration](/docs/guide/hydration) and [Ready state](/docs/guide/ready) — SSR and async bootstrap
-
-</Step>
-
-</Steps>
+More prompts and `AGENTS.md` conventions are in [AI Agents](/docs/agents).
 
 ## Integrations
-
-Continuing from the quick start, you can now explore how Permix integrates with other libraries and frameworks.
 
 <Cards>
 
 <Card href="/docs/integrations/react" title="React">
-  Integration with React via provider and hook.
+  Provider and hook.
 </Card>
 
 <Card href="/docs/integrations/vue" title="Vue">
-  Integration with Vue via plugin and composable.
-</Card>
-
-<Card href="/docs/integrations/node" title="Node.js">
-  Integration with Node.js via middleware.
-</Card>
-
-<Card href="/docs/integrations/server" title="Server">
-  Integration with native Request and Response handlers.
-</Card>
-
-<Card href="/docs/integrations/hono" title="Hono">
-  Integration with Hono via middleware.
-</Card>
-
-<Card href="/docs/integrations/express" title="Express">
-  Integration with Express via middleware.
-</Card>
-
-<Card href="/docs/integrations/trpc" title="tRPC">
-  Integration with tRPC via middleware.
-</Card>
-
-<Card href="/docs/integrations/next" title="Next.js">
-  Integration with Next.js App Router.
-</Card>
-
-<Card href="/docs/integrations/tanstack-start" title="TanStack Start">
-  Integration with TanStack Start.
+  Plugin and composable.
 </Card>
 
 <Card href="/docs/integrations/solid" title="Solid">
-  Integration with Solid via provider and hook.
+  Provider and hook.
 </Card>
 
 <Card href="/docs/integrations/svelte" title="Svelte">
-  Integration with Svelte via provider and hook.
+  Provider and hook.
 </Card>
 
-<Card href="/docs/integrations/orpc" title="oRPC">
-  Integration with oRPC via middleware.
+<Card href="/docs/integrations/next" title="Next.js">
+  App Router.
+</Card>
+
+<Card href="/docs/integrations/tanstack-start" title="TanStack Start">
+  Middleware and SSR.
+</Card>
+
+<Card href="/docs/integrations/node" title="Node.js">
+  Middleware.
+</Card>
+
+<Card href="/docs/integrations/server" title="Server">
+  Native `Request` and `Response` handlers.
+</Card>
+
+<Card href="/docs/integrations/express" title="Express">
+  Middleware.
+</Card>
+
+<Card href="/docs/integrations/hono" title="Hono">
+  Middleware.
 </Card>
 
 <Card href="/docs/integrations/fastify" title="Fastify">
-  Integration with Fastify via plugin.
+  Plugin.
+</Card>
+
+<Card href="/docs/integrations/nest" title="NestJS">
+  Guard and decorator.
 </Card>
 
 <Card href="/docs/integrations/elysia" title="Elysia">
-  Integration with Elysia via middleware.
+  Middleware.
+</Card>
+
+<Card href="/docs/integrations/trpc" title="tRPC">
+  Middleware.
+</Card>
+
+<Card href="/docs/integrations/orpc" title="oRPC">
+  Middleware.
 </Card>
 
 <Card href="/docs/integrations/drizzle" title="Drizzle">
@@ -195,7 +174,7 @@ Continuing from the quick start, you can now explore how Permix integrates with 
 </Card>
 
 <Card href="/docs/integrations/effect" title="Effect">
-  Integration with Effect services and layers.
+  Services and layers.
 </Card>
 
 </Cards>

@@ -1,38 +1,18 @@
 ---
 title: Hydration (SSR)
-description: Learn how to hydrate and dehydrate permissions in your application
+description: Transfer permissions from the server to the client
 icon: RiWaterFlashLine
 ---
 
-## Overview
-
-Hydration is the process of converting server-side state into client-side state. In Permix, hydration allows you to serialize permissions on the server and restore them on the client.
-
-<Callout type="warn">
-  Note that function-based permissions will be converted to `false` during
-  dehydration since functions cannot be serialized to JSON. You should call
-  `setup` method on the client side after hydration to fully restore
-  function-based permissions.
-</Callout>
-
-## Usage
-
-Permix provides two instance methods for handling hydration:
-
-- `dehydrate()` - Converts the current permissions state into a JSON-serializable format
-- `hydrate(state)` - Restores permissions from a previously dehydrated state
+`dehydrate()` serializes the current rules to JSON on the server, and `hydrate(state)` restores them on the client.
 
 ```ts twoslash
 import { createPermix } from 'permix'
 
 const permix = createPermix<{
-  post: [
-    { name: 'create'; type: { isPublic: boolean } },
-    { name: 'read'; type: { isPublic: boolean } },
-  ]
+  post: ['create', { name: 'read'; type: { isPublic: boolean } }]
 }>()
 
-// Set up initial permissions
 permix.setup({
   post: {
     create: true,
@@ -40,83 +20,51 @@ permix.setup({
   },
 })
 
-// Dehydrate permissions to JSON
 const state = permix.dehydrate()
-// Result: { post: { create: true, read: false } }
+// { post: { create: true, read: false } }
 
-// Later, hydrate permissions from the state
 permix.hydrate(state)
-// isReady() is still false — call setup() to restore function-based rules
-
-// Hydrated booleans are checkable right away (even while not ready):
-permix.check('post.create') // true
-permix.check('post.read', { isPublic: true }) // false — function became false in JSON
+permix.check('post.create') // true, even though isReady() is false
+permix.check('post.read', { isPublic: true }) // false until setup() runs again
 ```
 
-<Callout>
-  `dehydrate()` throws `PermixNotReadyError` if you call it before `setup()` (or
-  without initial rules).
+<Callout type="warn">
+  Functions cannot be serialized. `dehydrate()` calls each function rule without
+  data and stores the result (a thrown error counts as `false`). Call `setup()`
+  on the client after hydrating to restore function rules.
 </Callout>
 
-## Server-Side Rendering
+`hydrate()` fires the `setup` event but does not make the instance [ready](/docs/guide/ready); only `setup()` does. `dehydrate()` throws `PermixNotReadyError` when no rules exist yet.
 
-Hydration is particularly useful in server-side rendering scenarios where you want to transfer permissions from the server to the client:
+## Server-side rendering
+
+Create one instance per request on the server, since a shared one leaks rules between users. Embed the dehydrated state in the page and hydrate it on the client. The framework integrations do this with `PermixHydrate` (see [React](/docs/integrations/react) or [Next.js](/docs/integrations/next)).
 
 ```ts twoslash
-// Express server
 import express from 'express'
 import { createPermix } from 'permix'
 
 const app = express()
 
 app.get('/', (req, res) => {
-  // One instance per request: a shared one would leak rules between users
   const permix = createPermix<{
     post: ['create', 'read']
   }>()
 
-  // Setup permissions on the server
-  permix.setup({
-    post: {
-      create: true,
-      read: true,
-    },
-  })
+  permix.setup({ post: { create: true, read: true } })
 
-  // Dehydrate permissions for client
-  const dehydratedState = permix.dehydrate()
-
-  // Send HTML with embedded permissions data
   res.send(`
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <script>
-          window.__INITIAL_PERMISSIONS__ = ${JSON.stringify(dehydratedState)};
-        </script>
-      </head>
-      <body>
-        <div id="app"></div>
-        <script type="module">
-          // Client-side code
-          import { createPermix } from 'https://cdn.jsdelivr.net/npm/permix/+esm'
-
-          const permix = createPermix();
-
-          // Hydrate permissions from server data
-          permix.hydrate(window.__INITIAL_PERMISSIONS__);
-
-          // After hydration, you should call setup again
-          // on the client side to fully restore function-based permissions
-          permix.setup({
-            post: {
-              create: true,
-              read: post => !!post?.isPublic
-            }
-          })
-        </script>
-      </body>
-    </html>
+    <script>
+      window.__PERMISSIONS__ = ${JSON.stringify(permix.dehydrate())}
+    </script>
+    <script type="module" src="/client.js"></script>
   `)
 })
+```
+
+```ts title="client.js"
+const permix = createPermix()
+
+permix.hydrate(window.__PERMISSIONS__)
+permix.setup(clientRules) // restores function rules and marks the instance ready
 ```

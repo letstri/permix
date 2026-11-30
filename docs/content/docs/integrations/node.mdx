@@ -1,25 +1,12 @@
 ---
 title: Node.js
-description: Learn how to use Permix with Node.js HTTP servers
+description: Check permissions in a plain Node.js HTTP server
 icon: RiNodejsLine
 ---
 
-## Overview
-
-Permix provides middleware for Node.js HTTP servers that allows you to easily check permissions in your request handlers. The middleware can be created using the `createPermix` function.
-
-<Callout>
-  Before getting started with Node.js integration, make sure you've completed
-  the initial setup steps in the [Quick Start](/docs/quick-start) guide.
-</Callout>
-
-<Steps>
-
-<Step>
+`permix/node` gives you `(req, res, next)` middleware for a plain `node:http` server. With Express or Hono, use the [Express](/docs/integrations/express) or [Hono](/docs/integrations/hono) integration instead.
 
 ## Setup
-
-Here's a basic example of how to use the Permix middleware with a Node.js HTTP server:
 
 ```ts
 import http from 'node:http'
@@ -28,292 +15,70 @@ import { createPermix } from 'permix/node'
 interface Post {
   id: string
   authorId: string
-  title: string
-  content: string
 }
 
-// Create your Permix instance
 const permix = createPermix<{
-  post: [
-    { name: 'create'; type: Post },
-    { name: 'read'; type: Post },
-    { name: 'update'; type: Post },
-    { name: 'delete'; type: Post },
-  ]
+  post: [{ name: 'read'; type: Post }, { name: 'update'; type: Post }]
 }>()
 
-// Create an HTTP server
-const server = http.createServer(async (req, res) => {
-  // Parse the URL
-  const url = new URL(req.url || '/', `http://${req.headers.host}`)
-  const path = url.pathname
-  const method = req.method || 'GET'
+const setupPermix = permix.setupMiddleware(async ({ req }) => {
+  const user = await getUser(req)
 
-  const next = () => {}
+  return {
+    post: {
+      read: true,
+      update: (post) => post?.authorId === user.id,
+    },
+  }
+})
 
-  // Setup Permix with permission rules
-  await permix.setupMiddleware(({ req }) => {
-    // Determine user permissions (e.g., from headers, auth token, etc.)
-    const isAdmin = req.headers['x-user-role'] === 'admin'
+const canReadPosts = permix.checkMiddleware('post.read')
 
-    return {
-      post: {
-        create: true,
-        read: true,
-        update: isAdmin,
-        delete: isAdmin,
-      },
+http
+  .createServer(async (req, res) => {
+    await setupPermix(req, res, () => {})
+
+    if (req.method === 'GET' && req.url === '/posts') {
+      await canReadPosts(req, res, () => {
+        res.end(JSON.stringify({ posts: getAllPosts() }))
+      })
     }
-  })(req, res, next)
-
-  // Route handling
-  if (path === '/posts' && method === 'POST') {
-    await permix.checkMiddleware('post.create')(req, res, next)
-  } else if (path.startsWith('/posts/') && method === 'PUT') {
-    await permix.checkMiddleware((c) => c('post.read') && c('post.update'))(
-      req,
-      res,
-      next
-    )
-  } else if (path.startsWith('/posts/') && method === 'DELETE') {
-    await permix.checkMiddleware('post.delete')(req, res, next)
-  } else {
-    res.statusCode = 404
-    res.end(JSON.stringify({ error: 'Not found' }))
-  }
-})
-
-server.listen(3000, () => {
-  console.log('Server running at http://localhost:3000/')
-})
+  })
+  .listen(3000)
 ```
 
-<Callout>
-  The middleware preserves full type safety from your Permix definition,
-  ensuring your permission checks are type-safe.
-</Callout>
+`setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work in the setup callback. When `setupMiddleware` has not run for the request, `checkMiddleware` calls `next(error)` with a `PermixNotFoundError`.
 
-</Step>
-
-<Step>
-
-## Checking Permissions
-
-Use the `checkMiddleware` function to check permissions for specific routes:
+## Check in a handler
 
 ```ts
-// Check a single action
-await permix.checkMiddleware('post.create')(req, res, next)
+const post = await getPostById(postId)
 
-// Check multiple actions
-await permix.checkMiddleware((c) => c('post.read') && c('post.update'))(
-  req,
-  res,
-  next
-)
-
-// Check all actions
-await permix.checkMiddleware('post.~all')(req, res, next)
+if (!permix.getOrThrow(req).check('post.update', post)) {
+  res.statusCode = 403
+  res.end(JSON.stringify({ error: 'You cannot update this post' }))
+  return
+}
 ```
 
-</Step>
+`get(req)` returns `null` when `setupMiddleware` has not run; `getOrThrow(req)` throws `PermixNotFoundError` instead.
 
-<Step>
+## Forbidden response
 
-## Accessing Permix Directly
-
-You can access the Permix instance directly in your request handlers using the `get` function:
-
-```ts
-http.createServer((req, res) => {
-  const { check } = permix.get(req)
-
-  // User has permission to read posts
-  if (check('post.read')) {
-    res.statusCode = 200
-    res.setHeader('Content-Type', 'application/json')
-    res.end(JSON.stringify({ posts: getAllPosts() }))
-  }
-})
-```
-
-The `get` function returns the Permix instance with available methods.
-
-</Step>
-
-<Step>
-
-## Using Templates
-
-Permix provides a template helper to create reusable permission rule sets:
-
-```ts
-// Create a template for admin permissions
-const adminTemplate = permix.template({
-  post: {
-    create: true,
-    read: true,
-    update: true,
-    delete: true,
-  },
-})
-
-// Create a template for regular user permissions
-const userTemplate = permix.template({
-  post: {
-    create: true,
-    read: true,
-    update: false,
-    delete: false,
-  },
-})
-
-// Use templates in your middleware
-await permix.setupMiddleware(({ req }) => {
-  const isAdmin = req.headers['x-user-role'] === 'admin'
-
-  if (isAdmin) {
-    return adminTemplate()
-  }
-
-  return userTemplate()
-})(req, res, next)
-```
-
-</Step>
-
-</Steps>
-
-## Custom Error Handling
-
-By default, the middleware returns a 403 Forbidden response if the user doesn't have permission. You can customize this behavior by providing an `onForbidden` handler:
-
-### Basic Error Handler
-
-```ts
-const permix = createPermix<Definition>({
-  onForbidden: ({ res }) => {
-    res.statusCode = 403
-    res.setHeader('Content-Type', 'application/json')
-    res.end(JSON.stringify({ error: 'Custom forbidden message' }))
-  },
-})
-```
-
-### Dynamic Error Handler
-
-You can also provide a handler that returns different responses based on the entity and actions:
+A denied `checkMiddleware` responds with `403` and `{ error: 'Forbidden' }` as JSON. Pass `onForbidden` to change it:
 
 ```ts
 const permix = createPermix<Definition>({
   onForbidden: ({ res, path }) => {
     res.statusCode = 403
     res.setHeader('Content-Type', 'application/json')
-
-    if (path === 'post.create') {
-      res.end(
-        JSON.stringify({
-          error: `You don't have permission for ${path}`,
-        })
-      )
-      return
-    }
-
-    res.end(
-      JSON.stringify({
-        error: 'You do not have permission to perform this action',
-      })
-    )
+    res.end(JSON.stringify({ error: `Missing permission: ${path}` }))
   },
 })
 ```
 
-The `onForbidden` handler receives:
+The handler receives `req`, `res`, `next`, the checked `path` (`null` for callback checks) and its `data`. Permix never calls `next()` after a denial, so your `onForbidden` must end the response.
 
-- `req`: Node.js IncomingMessage object
-- `res`: Node.js ServerResponse object
-- `path`: The permission path that was checked (or `null` for callback checks)
-- `data`: Optional entity data passed to the check
+## Hooks
 
-## Advanced Usage
-
-### Async Permission Rules
-
-You can use async functions in your permission setup:
-
-```ts
-permix.setupMiddleware(async ({ req }) => {
-  // Extract user ID from request
-  const userId = req.headers['x-user-id']
-
-  // Fetch user permissions from database
-  const userPermissions = await getUserPermissions(userId)
-
-  return {
-    post: {
-      create: userPermissions.canCreatePosts,
-      read: userPermissions.canReadPosts,
-      update: userPermissions.canUpdatePosts,
-      delete: userPermissions.canDeletePosts,
-    },
-  }
-})(req, res, next)
-```
-
-### Dynamic Data-Based Permissions
-
-You can check permissions based on the specific data being accessed:
-
-```ts
-http.createServer(async (req, res) => {
-  // Setup Permix middleware first...
-
-  // Extract post ID from URL
-  const url = new URL(req.url || '/', `http://${req.headers.host}`)
-  const pathParts = url.pathname.split('/')
-  const postId = pathParts[2] // e.g., /posts/123
-
-  if (req.method === 'PUT' && pathParts[1] === 'posts' && postId) {
-    // Fetch the post data
-    const post = await getPostById(postId)
-
-    // Get Permix instance
-    const { check } = permix.get(req)
-
-    // Check if user can update this specific post
-    if (check('post.update', post)) {
-      // Process update...
-      res.statusCode = 200
-      res.setHeader('Content-Type', 'application/json')
-      res.end(JSON.stringify({ success: true }))
-    } else {
-      res.statusCode = 403
-      res.setHeader('Content-Type', 'application/json')
-      res.end(JSON.stringify({ error: 'You cannot update this post' }))
-    }
-  }
-})
-```
-
-## Integration with Web Frameworks
-
-This integration is designed for raw Node.js HTTP servers. If you're using a web framework:
-
-- For Express, use [Permix Express integration](/docs/integrations/express)
-- For Hono, use [Permix Hono integration](/docs/integrations/hono)
-
-### Hooks
-
-Register hooks once on the factory. Every request gets its own Permix instance, and each instance forwards its `setup`, `ready` and `check` events to these hooks, so `setup` and `ready` fire once per request and `check` fires on every check:
-
-```ts
-permix.hook('ready', () => {
-  console.log('Permissions are ready for this request')
-})
-
-permix.hook('check', ({ path, data }) => {
-  console.log(`Permission checked: ${path}`, data)
-})
-```
-
-`hookOnce` fires for the first request only.
+Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` fires on every check, and `hookOnce` fires for the first request only. See [Events](/docs/guide/events).

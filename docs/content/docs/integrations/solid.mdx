@@ -1,25 +1,14 @@
 ---
 title: Solid
-description: Learn how to use Permix with Solid applications
+description: Check permissions in Solid with a provider, a hook and a Check component
 icon: RiSparklingLine
 ---
 
-## Overview
-
-Permix provides official Solid integration through the `PermixProvider` component and `usePermix` hook. This allows you to manage permissions reactively in your Solid app.
-
-<Callout>
-  Before getting started with Solid integration, make sure you've completed the
-  initial setup steps in the [Quick Start](/docs/quick-start) guide.
-</Callout>
-
-<Steps>
-
-<Step>
+`permix/solid` gives you `PermixProvider`, a `usePermix` hook and a `Check` component that update when permissions change.
 
 ## Setup
 
-First, wrap your application with the `PermixProvider`:
+Wrap your app with `PermixProvider`:
 
 ```tsx title="App.tsx"
 import { PermixProvider } from 'permix/solid'
@@ -34,18 +23,9 @@ function App() {
 }
 ```
 
-<Callout>
-  Remember to always pass the same Permix instance to both the `PermixProvider`
-  and `usePermix` hook to maintain type safety.
-</Callout>
+## usePermix
 
-</Step>
-
-<Step>
-
-## Hook
-
-For checking permissions in your components, you can use the `usePermix` hook. And to avoid importing the hook and Permix instance in every component, you can create a custom utility:
+Wrap `usePermix` in your own hook so components don't import the instance:
 
 ```tsx title="hooks/use-permissions.ts"
 import { usePermix } from 'permix/solid'
@@ -56,88 +36,46 @@ export function usePermissions() {
 }
 ```
 
-`usePermix` checks against the instance from the nearest `PermixProvider`; the `permix` argument only provides the types.
+`usePermix` checks against the instance from the nearest `PermixProvider`; the `permix` argument only provides the types. `isReady` is an accessor, so call it as a function:
 
-</Step>
+```tsx title="page.tsx"
+import { Show } from 'solid-js'
 
-<Step>
+export default function Page() {
+  const post = usePost()
+  const { check, isReady } = usePermissions()
 
-## Components
+  return (
+    <Show when={isReady()} fallback={<div>Loading permissions...</div>}>
+      <Show when={check('post.edit', post)}>
+        <button>Edit Post</button>
+      </Show>
+    </Show>
+  )
+}
+```
 
-If you prefer using components, you can import the `createComponents` function from `permix/solid` and create checking components:
+## Check component
+
+Create a `Check` component with `createComponents`:
 
 ```ts title="lib/permix.ts"
 import { createComponents } from 'permix/solid'
 
-// ...
-
 export const { Check } = createComponents(permix)
 ```
 
-And then you can use the `Check` component in your components:
-
 ```tsx title="page.tsx"
-export default function Page() {
-  return (
-    <Check
-      path="entity.action"
-      data={data}
-      otherwise={<p>Will show this if a user doesn't have permission</p>}
-      reverse
-    >
-      Will show this if a user has permission
-    </Check>
-  )
-}
+<Check path="post.edit" data={post} otherwise={<p>You can't edit this post</p>}>
+  <button>Edit Post</button>
+</Check>
 ```
 
-</Step>
-
-<Step>
-
-## Usage
-
-Use the `usePermix` hook and checking components in your components:
-
-```tsx title="page.tsx"
-import { usePermix } from 'permix/solid'
-import { permix } from './lib/permix'
-import { Check } from './lib/permix-components'
-
-export default function Page() {
-  const post = usePost()
-  const { check, isReady } = usePermix(permix)
-
-  const canEdit = () => check('post.edit', post)
-
-  return (
-    <>
-      {!isReady() ? (
-        <div>Loading permissions...</div>
-      ) : (
-        <div>
-          {canEdit() ? (
-            <button>Edit Post</button>
-          ) : (
-            <p>You don't have permission to edit this post</p>
-          )}
-          <Check path="post.create">
-            Can I create a post inside the Check component?
-          </Check>
-        </div>
-      )}
-    </>
-  )
-}
-```
-
-</Step>
-
-<Step>
+Pass `reverse` to render the children when the check fails.
 
 ## Hydration
 
-For SSR, use `PermixHydrate` with the dehydrated server state, then call `permix.setup()` on the client to restore function-based rules:
+Wrap the app with `PermixHydrate` to restore server state, then call `setup()` on the client to restore function rules and mark the instance ready:
 
 ```tsx title="App.tsx"
 import { onMount } from 'solid-js'
@@ -164,24 +102,8 @@ export function App(props: {
 }
 ```
 
-<Callout>
-  During SSR, `PermixHydrate` hydrates a render-local instance instead of the
-  provider's, so concurrent requests never share hydrated rules through a
-  module-level instance. Read permissions through `usePermix` and `Check` in
-  server-rendered components: a direct `permix.check()` on the module-level
-  instance does not see the hydrated state on the server.
-</Callout>
-
-See the [Hydration guide](/docs/guide/hydration).
-
-</Step>
-
-<Step>
+During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share rules. Read permissions through `usePermix` and `Check` there: a direct `permix.check()` on the module-level instance does not see the hydrated state on the server. See the [Hydration guide](/docs/guide/hydration).
 
 ## Example
 
-You can find the example of the Solid integration [here](https://github.com/letstri/permix/tree/main/examples/solid).
-
-</Step>
-
-</Steps>
+See the [Solid example](https://github.com/letstri/permix/tree/main/examples/solid).

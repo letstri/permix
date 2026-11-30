@@ -1,25 +1,14 @@
 ---
 title: Vue
-description: Learn how to use Permix with Vue applications
+description: Check permissions in Vue with a provider, a composable and a Check component
 icon: RiVuejsLine
 ---
 
-## Overview
-
-Permix provides official Vue integration through the `PermixProvider` component and `usePermix` composable. This allows you to manage permissions reactively in your Vue app.
-
-<Callout>
-  Before getting started with Vue integration, make sure you've completed the
-  initial setup steps in the [Quick Start](/docs/quick-start) guide.
-</Callout>
-
-<Steps>
-
-<Step>
+`permix/vue` gives you `PermixProvider`, a `usePermix` composable and a `Check` component that update when permissions change.
 
 ## Setup
 
-First, wrap your application with the `PermixProvider`:
+Wrap your app with `PermixProvider`:
 
 ```vue title="App.vue"
 <script setup lang="ts">
@@ -35,39 +24,13 @@ import YourApp from './YourApp.vue'
 </template>
 ```
 
-You can also register the provider from `main.ts`:
+## usePermix
 
-```ts title="main.ts"
-import { createApp } from 'vue'
-import { PermixProvider } from 'permix/vue'
-import { permix } from './lib/permix'
-import App from './App.vue'
-
-createApp({
-  components: { PermixProvider, App },
-  template: '<PermixProvider :permix="permix"><App /></PermixProvider>',
-  setup() {
-    return { permix }
-  },
-}).mount('#app')
-```
-
-<Callout>
-  Remember to always pass the same Permix instance to both the `PermixProvider`
-  and `usePermix` composable to maintain type safety.
-</Callout>
-
-</Step>
-
-<Step>
-
-## Composable
-
-For checking permissions in your components, you can use the `usePermix` composable. And to avoid importing the composable and Permix instance in every component, you can create a custom composable:
+Wrap `usePermix` in your own composable so components don't import the instance:
 
 ```ts title="composables/use-permissions.ts"
 import { usePermix } from 'permix/vue'
-import { permix } from './lib/permix'
+import { permix } from '../lib/permix'
 
 export function usePermissions() {
   return usePermix(permix)
@@ -76,83 +39,42 @@ export function usePermissions() {
 
 `usePermix` checks against the instance from the nearest `PermixProvider`; the `permix` argument only provides the types.
 
-</Step>
+```vue title="page.vue"
+<script setup lang="ts">
+const props = defineProps<{ post: Post }>()
+const { check, isReady } = usePermissions()
+</script>
 
-<Step>
+<template>
+  <div v-if="!isReady">Loading permissions...</div>
+  <button v-else-if="check('post.edit', props.post)">Edit Post</button>
+</template>
+```
 
-## Components
+## Check component
 
-If you prefer using components, you can import the `createComponents` function from `permix/vue` and create checking components:
+Create a `Check` component with `createComponents`:
 
 ```ts title="lib/permix.ts"
 import { createComponents } from 'permix/vue'
 
-// ...
-
 export const { Check } = createComponents(permix)
 ```
 
-And then you can use the `Check` component in your templates:
-
 ```vue title="page.vue"
 <template>
-  <!--
-    reverse: Will flip the logic of the permission check
-    otherwise: Will show this if a user doesn't have permission
-  -->
-  <Check path="entity.action" :data="data" reverse>
-    Will show this if a user has permission
-    <template #otherwise>
-      Will show this if a user doesn't have permission
-    </template>
+  <Check path="post.edit" :data="post">
+    <button>Edit Post</button>
+    <template #otherwise>You can't edit this post</template>
   </Check>
 </template>
 ```
 
-</Step>
-
-<Step>
-
-## Usage
-
-Use the `usePermix` composable in your components to check permissions:
-
-```vue title="page.vue"
-<script setup lang="ts">
-import { usePermix } from 'permix/vue'
-import { permix, Check } from './lib/permix'
-
-const props = defineProps<{
-  post: Post
-}>()
-
-const { check, isReady } = usePermix(permix)
-</script>
-
-<template>
-  <div>
-    <div v-if="!isReady">Loading permissions...</div>
-    <template v-else>
-      <button v-if="check('post.edit', props.post)">Edit Post</button>
-      <p v-else>You don't have permission to edit this post</p>
-    </template>
-    <Check path="post.edit" :data="props.post">
-      Can I edit this post?
-      <template #otherwise>
-        You don't have permission to edit this post
-      </template>
-    </Check>
-  </div>
-</template>
-```
-
-</Step>
-
-<Step>
+Pass `reverse` to render the default slot when the check fails.
 
 ## Hydration
 
-For SSR applications, use `PermixHydrate` to restore dehydrated server state on the client. `hydrate()` does not mark the instance ready and cannot restore function-based rules — call `setup()` on the client with the full rule set (usually in the same place you restore the session):
+Wrap the app with `PermixHydrate` to restore server state, then call `setup()` on the client to restore function rules and mark the instance ready:
 
 ```vue title="App.vue"
 <script setup lang="ts">
@@ -162,9 +84,7 @@ import { PermixHydrate, PermixProvider } from 'permix/vue'
 import { permix } from './lib/permix'
 import { getClientRules } from './lib/permissions'
 
-const props = defineProps<{
-  dehydratedState: DehydratedState<any>
-}>()
+defineProps<{ dehydratedState: DehydratedState<any> }>()
 
 onMounted(() => {
   permix.setup(getClientRules())
@@ -180,24 +100,8 @@ onMounted(() => {
 </template>
 ```
 
-<Callout>
-  During SSR, `PermixHydrate` hydrates a render-local instance instead of the
-  provider's, so concurrent requests never share hydrated rules through a
-  module-level instance. Read permissions through `usePermix` and `Check` in
-  server-rendered components: a direct `permix.check()` on the module-level
-  instance does not see the hydrated state on the server.
-</Callout>
-
-See the [Hydration guide](/docs/guide/hydration).
-
-</Step>
-
-<Step>
+During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share rules. Read permissions through `usePermix` and `Check` there: a direct `permix.check()` on the module-level instance does not see the hydrated state on the server. See the [Hydration guide](/docs/guide/hydration).
 
 ## Example
 
-You can find the example of the Vue integration [here](https://github.com/letstri/permix/tree/main/examples/vue).
-
-</Step>
-
-</Steps>
+See the [Vue example](https://github.com/letstri/permix/tree/main/examples/vue).

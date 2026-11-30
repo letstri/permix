@@ -1,24 +1,10 @@
 ---
 title: Setup
-description: Learn how to setup permissions in your project
+description: Define the rules of a Permix instance
 icon: RiSettings3Line
 ---
 
-## Overview
-
-After creating Permix instance, you need to define permissions with `setup` method. You can call `setup` in any time with any permissions and Permix will replace the previous permissions.
-
-<Callout type="warn">
-  You always should describe all permissions in the `setup` method that was
-  defined in the Permix generic type.
-</Callout>
-
-<Callout>
-  For role separation, you can use the [`template`](/docs/guide/template)
-  method.
-</Callout>
-
-### Object definition
+`setup` sets a rule for every action in the definition. Call it again at any time; it replaces the previous rules.
 
 ```ts
 const permix = createPermix<{
@@ -27,58 +13,16 @@ const permix = createPermix<{
 }>()
 
 permix.setup({
-  post: {
-    create: true,
-  },
-  comment: {
-    create: true,
-    update: true,
-  },
+  post: { create: true },
+  comment: { create: true, update: false },
 })
 ```
 
-<Callout>
-  You can also use `enum` based permissions. See
-  [Enum-based](https://github.com/letstri/permix/tree/main/examples/enum-based)
-  for more information.
-</Callout>
+TypeScript requires a rule for every action in the definition. To pass rules at creation time, see [initial rules](/docs/guide/instance#initial-rules). For enum-based permissions, see the [enum-based example](https://github.com/letstri/permix/tree/main/examples/enum-based).
 
-## Initial
+## Type-based
 
-You can set up initial rules directly when creating a Permix instance by passing them as the first parameter to `createPermix`.
-
-```ts twoslash
-import { createPermix } from 'permix'
-
-const permix = createPermix<{
-  post: ['create', 'read']
-  comment: ['create', 'read', 'update']
-}>({
-  post: {
-    create: true,
-    read: true,
-  },
-  comment: {
-    create: false,
-    read: true,
-    update: true,
-  },
-})
-
-// The instance is immediately ready to use
-permix.check('post.create') // true
-
-permix.isReady() // true
-```
-
-<Callout>
-  When using initial rules, the Permix instance is immediately ready to use
-  without calling `setup` first.
-</Callout>
-
-## Type-Based
-
-When creating a Permix instance, you can attach a `type` to actions that need entity data in rule callbacks. This allows you to check permissions for specific data entities. So instead of `boolean` you can use functions to check permissions.
+A rule can be a function instead of a boolean. Actions with a `type` get the entity data; actions without one take no data, so their rule is a boolean or `() => boolean`.
 
 ```ts twoslash
 import { createPermix } from 'permix'
@@ -89,127 +33,46 @@ interface Post {
 }
 
 const permix = createPermix<{
-  post: [{ name: 'update', type: Post }]
-  comment: ['update']
+  post: [{ name: 'update'; type: Post; required: true }]
+  comment: [{ name: 'update'; type: { authorId: string } }]
 }>()
 
-// @noErrors
+const currentUserId = 'user-1'
+
 permix.setup({
   post: {
-    update: post => post.
-//                       ^|
-  }
+    update: (post) => post.authorId === currentUserId,
+    //       ^?
+  },
   comment: {
-    update: comment => c
-//          ^?
-  }
-})
-```
-
-### Required
-
-By default, a `type` on an action makes the data argument optional in `check`. Set `required: true` to require it.
-
-```ts twoslash
-import { createPermix } from 'permix'
-
-interface Post {
-  id: string
-  authorId: string
-}
-
-interface Comment {
-  id: string
-  postId: string
-}
-
-const permix = createPermix<{
-  post: [{ name: 'update', type: Post, required: true }]
-  comment: [{ name: 'update', type: Comment }]
-}>()
-
-// @noErrors
-permix.setup({
-  post: {
-    update: post => !!post.authorId
-//           ^?
-  }
-  comment: {
-    update: comment => !!comment.postId
-//           ^?
-  }
-})
-```
-
-### unknown
-
-If you cannot define entity types in the Permix instance, callback data is `unknown` by default, but you can still narrow it in the `setup` method.
-
-<Callout type="warn">
-  This approach is not recommended as it reduces type safety and IDE support.
-</Callout>
-
-```ts twoslash
-import { createPermix } from 'permix'
-
-const currentUser = { id: 'user-1' }
-
-const permix = createPermix<{
-  comment: ['update']
-}>()
-
-// @noErrors
-permix.setup({
-  comment: {
-    update: (comment: { authorId: string }) =>
-      comment.authorId === currentUser.id,
+    update: (comment) => comment?.authorId === currentUserId,
+    //       ^?
   },
 })
 ```
 
-## Dynamic
+With `required: true` the data is always passed. Without it, `check` may omit the data, so guard with `?.`. See [Instance](/docs/guide/instance) for the definition options.
 
-You can use async functions to fetch permissions from external sources and then set them up.
+## Loading rules
 
-<Callout>
-  See the [template](/docs/guide/template) for more examples and patterns.
-</Callout>
+Call `setup` once the rules are known, for example after fetching them. For role-based rule sets, use [templates](/docs/guide/template).
 
 ```ts
-import { createPermix } from 'permix'
-
-const permix = createPermix<{
-  post: ['create', 'read', 'update', 'delete']
-  comment: ['create', 'read', 'update', 'delete']
-}>()
-
-// Fetch permissions from API
-async function loadUserPermissions(userId: string) {
-  const permissions = await getPermissionsFromAnyPlace()
+async function loadPermissions() {
+  const permissions = await fetchPermissions() // ['post:create', ...]
 
   permix.setup({
     post: {
       create: permissions.includes('post:create'),
       read: permissions.includes('post:read'),
-      update: permissions.includes('post:update'),
-      delete: permissions.includes('post:delete'),
-    },
-    comment: {
-      create: permissions.includes('comment:create'),
-      read: permissions.includes('comment:read'),
-      update: permissions.includes('comment:update'),
-      delete: permissions.includes('comment:delete'),
     },
   })
 }
-
-// Usage
-await loadUserPermissions('user-123')
 ```
 
 ## Typed rules factory
 
-Use `createRules` when rules live in a separate module but must stay aligned with your schema:
+`createRules` types a rules object declared in a separate module:
 
 ```ts twoslash title="/lib/rules.ts"
 import { createPermix, createRules } from 'permix'
@@ -219,10 +82,7 @@ type PermissionsDefinition = {
 }
 
 export const postRules = createRules<PermissionsDefinition>({
-  post: {
-    create: true,
-    read: true,
-  },
+  post: { create: true, read: true },
 })
 
 export const permix = createPermix<PermissionsDefinition>()
@@ -230,16 +90,10 @@ export const permix = createPermix<PermissionsDefinition>()
 permix.setup(postRules)
 ```
 
-## Getting Rules
+## Getting rules
 
-You can get the current rules from an existing Permix instance using the `getRules` method:
+`getRules` returns the current rules object, functions included, or `null` before the first `setup` or `hydrate`.
 
 ```ts
-// Get current rules
 const rules = permix.getRules()
 ```
-
-<Callout>
-  The `getRules` method returns the exact rules object that was set using
-  `setup`, including any permission functions.
-</Callout>

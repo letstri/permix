@@ -1,20 +1,14 @@
 ---
 title: AI Agents
-description: Your agents know every permission in place — and the compiler stops them from inventing new ones
+description: One typed schema your agents can read, and a compiler that stops them from inventing permissions
 icon: RiRobot2Line
 ---
 
-## Overview
-
-AI coding agents are good at following structure and bad at guessing it. Hand-rolled checks like `user.role === 'admin'` scattered across a codebase force an agent to guess which roles exist and what each one is allowed to do. Permix gives it one typed map instead:
-
-- **One file, every permission.** The generic you pass to `createPermix` lists every entity and action in your app. An agent reads that file once and knows the full permission model — no grepping through components and middleware.
-- **The compiler is the reviewer.** Every `check()` path, `setup()` rule, and `template()` is type-checked against the schema. If an agent invents a permission, forgets one, or misspells one, `tsc` fails before any code ships.
-- **One API on every layer.** The same `permix.check('post.edit', post)` works in React, Vue, Solid, Svelte, and every server integration. An agent that learned it once can protect a button, a route, and a tRPC procedure.
+Scattered checks like `user.role === 'admin'` force an agent to guess your roles. Permix gives it one typed schema: every entity and action in one file, every `check()`, `setup()` and `template()` type-checked against it, and the same `check()` API on every client and server integration.
 
 ## The schema is the map
 
-Point your agent at the file with your schema, and it has the complete list of what can be checked:
+Point your agent at the schema file; it lists everything that can be checked:
 
 ```ts title="/lib/permix.ts"
 import { createPermix } from 'permix'
@@ -35,11 +29,11 @@ export type PermissionPath = typeof permix.$inferPath
 // 'post.create' | 'post.read' | 'post.update' | ... | 'comment.update'
 ```
 
-There is nothing else to discover. Roles are [templates](/docs/guide/template) built from the same schema, and relationship rules are plain [closures](/docs/guide/rebac) next to the action they guard.
+Roles are [templates](/docs/guide/template) built from the same schema, and relationship rules are [closures](/docs/guide/rebac) next to the action they guard.
 
 ## Guardrails for generated code
 
-Agents hallucinate. With Permix, a hallucinated permission is a type error, not a silent security bug:
+A hallucinated permission is a type error, not a silent security bug:
 
 ```ts twoslash
 import { createPermix } from 'permix'
@@ -49,11 +43,10 @@ const permix = createPermix<{
 }>()
 
 // @errors: 2345
-// The agent invented an action that does not exist
 permix.check('post.archive')
 ```
 
-It works the other way too. When an agent adds a new action to the schema, every `setup()` and `template()` that does not handle it stops compiling, so the agent gets a precise to-do list instead of a role that quietly denies (or allows) the new action:
+When an agent adds an action to the schema, every `setup()` and `template()` that doesn't handle it stops compiling, so each role must decide on it:
 
 ```ts twoslash
 import { createPermix } from 'permix'
@@ -63,7 +56,6 @@ const permix = createPermix<{
 }>()
 
 // @errors: 2741
-// `publish` was just added to the schema — this role must decide on it
 const editor = permix.template({
   post: {
     create: true,
@@ -81,13 +73,13 @@ const editor = permix.template({
 
 ### Skills
 
-Permix ships versioned [agent skills](https://github.com/letstri/permix/tree/main/permix/skills) for Claude Code, Cursor, and any agent that supports skills. Add them from GitHub:
+Permix ships versioned [agent skills](https://github.com/letstri/permix/tree/main/permix/skills). Add them from GitHub:
 
 ```bash
 npx skills add letstri/permix
 ```
 
-Or copy them from the installed package so they always match your Permix version:
+Or copy them from the installed package so they match your Permix version:
 
 ```bash
 cp -r node_modules/permix/skills/permix .agents/skills/
@@ -101,19 +93,17 @@ cp -r node_modules/permix/skills/permix-getting-started .agents/skills/
 
 ### Docs for LLMs
 
-Every page of these docs is available as plain Markdown for agents and chat assistants:
-
 | Resource | What it contains |
 | --- | --- |
 | [`/llms.txt`](/llms.txt) | Index of every docs page with a short description |
 | [`/llms-full.txt`](/llms-full.txt) | The full documentation in one file |
-| `/docs/<page>.md` | A single page as Markdown — append `.md` to any docs URL, e.g. [`/docs/guide/check.md`](/docs/guide/check.md) |
+| `/docs/<page>.md` | One page as Markdown: append `.md` to any docs URL, e.g. [`/docs/guide/check.md`](/docs/guide/check.md) |
 
-Each page also has a **Copy Markdown** button and an **Open** menu at the top to send it straight to ChatGPT, Claude, or Cursor.
+Each page also has a **Copy Markdown** button and an **Open** menu that sends it to ChatGPT, Claude, or Cursor.
 
 ## Tell your agent where permissions live
 
-Skills teach an agent how Permix works. Your project instructions should tell it where **your** permissions are and how your team uses them. Add a section like this to `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules`:
+Skills teach how Permix works; your project instructions say where your permissions are. Add a section like this to `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules` and adjust the paths:
 
 ```md title="AGENTS.md"
 ## Permissions
@@ -126,13 +116,9 @@ Skills teach an agent how Permix works. Your project instructions should tell it
 - Run `pnpm check-types` after any permission change.
 ```
 
-Adjust the paths and commands to your project. Agents read these files at the start of every session, so they know your permission model before writing a single line.
-
 ## Prompts
 
-Copy these into your agent once skills are installed.
-
-**Set up Permix in an existing project:** see [Installation via Agents](/docs/quick-start#installation-via-agents).
+For setting up Permix in an existing project, see [Installation via Agents](/docs/quick-start#installation-via-agents).
 
 **Add a new permission:**
 
@@ -161,7 +147,7 @@ Audit this codebase for authorization gaps using our Permix schema.
 
 ## Permissions for in-app agents
 
-The same instance can gate the AI features **inside** your app. When an assistant acts on behalf of a user, give it only the tools that user is allowed to run and check again before executing:
+When an assistant in your app acts for a user, expose only the tools that user may run, and check again before executing:
 
 ```ts title="/lib/agent-tools.ts"
 import { permix } from './permix'
@@ -178,12 +164,11 @@ const tools: AgentTool[] = [
   { name: 'readComments', permission: 'comment.read', execute: readComments },
 ]
 
-// Only expose what the current user can do
 export function getAvailableTools() {
   return tools.filter((tool) => permix.check(tool.permission))
 }
 
-// Re-check on execution — never trust the model to respect the list
+// Never trust the model to respect the list
 export async function runTool(name: string, input: unknown) {
   const tool = tools.find((t) => t.name === name)
 
@@ -195,4 +180,4 @@ export async function runTool(name: string, input: unknown) {
 }
 ```
 
-Because `permission` is typed as `PermissionPath`, an agent wiring up a new tool cannot point it at a permission that does not exist. For per-entity rules (ownership, sharing), call `permix.check(path, entity)` inside `execute` once the entity is loaded — see [ReBAC](/docs/guide/rebac).
+`PermissionPath` keeps each tool pointed at a real permission. For per-entity rules, call `permix.check(path, entity)` inside `execute` once the entity is loaded.

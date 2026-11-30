@@ -1,25 +1,12 @@
 ---
 title: Express
-description: Learn how to use Permix with Express
+description: Check permissions in Express routes
 icon: RiTerminalLine
 ---
 
-## Overview
-
-Permix provides middleware for Express that allows you to easily check permissions in your routes. The middleware can be created using the `createPermix` function.
-
-<Callout>
-  Before getting started with Express integration, make sure you've completed
-  the initial setup steps in the [Quick Start](/docs/quick-start) guide.
-</Callout>
-
-<Steps>
-
-<Step>
+`permix/express` sets up a Permix instance for each request and checks permissions with route middleware.
 
 ## Setup
-
-Here's a basic example of how to use the Permix middleware with Express:
 
 ```ts
 import express from 'express'
@@ -28,238 +15,69 @@ import { createPermix } from 'permix/express'
 interface Post {
   id: string
   authorId: string
-  title: string
-  content: string
 }
 
-// Initialize Express
-const app = express()
-
-// Create your Permix instance
 const permix = createPermix<{
-  post: [
-    { name: 'create'; type: Post },
-    { name: 'read'; type: Post },
-    { name: 'update'; type: Post },
-  ]
+  post: [{ name: 'read'; type: Post }, { name: 'update'; type: Post }]
 }>()
 
-// Set up the middleware with your permission rules
+const app = express()
+
 app.use(
-  permix.setupMiddleware(({ req }) => {
-    // You can access req.user or other properties to determine permissions
+  permix.setupMiddleware(async ({ req }) => {
+    const user = await getUser(req)
+
     return {
       post: {
-        create: true,
         read: true,
-        update: false,
+        update: (post) => post?.authorId === user.id,
       },
     }
   })
 )
-```
 
-<Callout>
-  The middleware preserves full type safety from your Permix definition,
-  ensuring your permission checks are type-safe.
-</Callout>
-
-</Step>
-
-<Step>
-
-## Checking Permissions
-
-Use the `checkMiddleware` function in your Express routes to check permissions:
-
-```ts
-app.post('/posts', permix.checkMiddleware('post.create'), (req, res) => {
-  res.json({ success: true })
-})
-
-// Check multiple actions
-app.put(
-  '/posts/:id',
-  permix.checkMiddleware((c) => c('post.read') && c('post.update')),
-  (req, res) => {
-    res.json({ success: true })
-  }
-)
-
-// Check all actions
-app.delete('/posts/:id', permix.checkMiddleware('post.~all'), (req, res) => {
-  res.json({ success: true })
-})
-
-// Check any action
-app.get('/posts', permix.checkMiddleware('post.~any'), (req, res) => {
+app.get('/posts', permix.checkMiddleware('post.read'), (req, res) => {
   res.json({ posts: getAllPosts() })
 })
 ```
 
-</Step>
+`setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work in the setup callback.
 
-<Step>
-
-## Accessing Permix Directly
-
-You can access the Permix instance directly in your route handlers using the `get` function:
+## Check in a handler
 
 ```ts
-app.get('/posts', (req, res) => {
-  const { check } = permix.get(req)
+app.put('/posts/:id', async (req, res) => {
+  const post = await getPostById(req.params.id)
 
-  // Check permissions manually
-  if (check('post.read')) {
-    // User has permission to read posts
-    res.json({ posts: getAllPosts() })
-  } else {
-    res.status(403).json({ error: 'You do not have permission to read posts' })
+  if (!permix.getOrThrow(req).check('post.update', post)) {
+    res.status(403).json({ error: 'You cannot update this post' })
+    return
   }
+
+  res.json({ success: true })
 })
 ```
 
-The `get` function returns the Permix instance with available methods.
+`get(req)` returns `null` when `setupMiddleware` has not run; `getOrThrow(req)` throws `PermixNotFoundError` instead.
 
-</Step>
+## Forbidden response
 
-<Step>
-
-## Using Templates
-
-Permix provides a template helper to create reusable permission rule sets:
-
-```ts
-// Create a template for admin permissions
-const adminTemplate = permix.template({
-  post: {
-    create: true,
-    read: true,
-    update: true,
-  },
-})
-
-// Use the template in your middleware
-app.use(
-  permix.setupMiddleware(({ req }) => {
-    // You can still customize the template based on request data
-    if (req.user?.role === 'admin') {
-      return adminTemplate()
-    }
-
-    return {
-      post: {
-        create: false,
-        read: true,
-        update: false,
-      },
-    }
-  })
-)
-```
-
-</Step>
-
-</Steps>
-
-## Custom Error Handling
-
-By default, the middleware returns a 403 Forbidden response. You can customize this behavior by providing an `onForbidden` handler:
-
-### Basic Error Handler
-
-```ts
-const permix = createPermix<Definition>({
-  onForbidden: ({ res }) => {
-    res.status(403).json({
-      error: 'Custom forbidden message',
-    })
-  },
-})
-```
-
-### Dynamic Error Handler
-
-You can also provide a handler that returns different responses based on the checked path:
+A denied `checkMiddleware` responds with `403` and `{ error: 'Forbidden' }`. Pass `onForbidden` to change it:
 
 ```ts
 const permix = createPermix<Definition>({
   onForbidden: ({ res, path }) => {
-    if (path === 'post.create') {
-      res.status(403).json({
-        error: `You don't have permission for ${path}`,
-      })
-      return
-    }
-
-    res.status(403).json({
-      error: 'You do not have permission to perform this action',
-    })
+    res.status(403).json({ error: `Missing permission: ${path}` })
   },
 })
 ```
 
-The `onForbidden` handler receives:
+The handler receives `req`, `res`, `next`, the checked `path` (`null` for callback checks) and its `data`. Permix never calls `next()` after a denial, so the route never runs, and your `onForbidden` must send the response.
 
-- `req`: Express Request object
-- `res`: Express Response object
-- `path`: The permission path that was checked (or `null` for callback checks)
-- `data`: Optional entity data passed to the check
+## Hooks
 
-## Advanced Usage
+Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` fires on every check, and `hookOnce` fires for the first request only. See [Events](/docs/guide/events).
 
-### Async Permission Rules
+## Example
 
-You can use async functions in your permission setup:
-
-```ts
-app.use(
-  permix.setupMiddleware(async ({ req }) => {
-    // Fetch user permissions from database
-    const userPermissions = await getUserPermissions(req.user.id)
-
-    return {
-      post: {
-        create: userPermissions.canCreatePosts,
-        read: userPermissions.canReadPosts,
-        update: userPermissions.canUpdatePosts,
-      },
-    }
-  })
-)
-```
-
-### Dynamic Data-Based Permissions
-
-You can check permissions based on the specific data being accessed:
-
-```ts
-app.put('/posts/:id', async (req, res, next) => {
-  const post = await getPostById(req.params.id)
-
-  const { check } = permix.get(req)
-
-  // Check if user can update this specific post
-  if (check('post.update', post)) {
-    next()
-  } else {
-    res.status(403).json({ error: 'You cannot update this post' })
-  }
-})
-```
-
-### Hooks
-
-Register hooks once on the factory. Every request gets its own Permix instance, and each instance forwards its `setup`, `ready` and `check` events to these hooks, so `setup` and `ready` fire once per request and `check` fires on every check:
-
-```ts
-permix.hook('ready', () => {
-  console.log('Permissions are ready for this request')
-})
-
-permix.hook('check', ({ path, data }) => {
-  console.log(`Permission checked: ${path}`, data)
-})
-```
-
-`hookOnce` fires for the first request only.
+Full example: [examples/express](https://github.com/letstri/permix/tree/main/examples/express).

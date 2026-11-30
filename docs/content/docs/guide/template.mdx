@@ -1,60 +1,36 @@
 ---
 title: Template
-description: Learn how to define permissions using templates
+description: Define reusable, typed rule sets with templates
 icon: RiFileCopyLine
 ---
 
-## Overview
-
-Permix provides a `template` method that allows you to define permissions in a separate location from where they are set up. This is useful for organizing permission definitions and reusing them across different parts of your application.
-
-<Callout>
-  Templates are type-checked at compile time, ensuring your permission
-  definitions match the instance definition.
-</Callout>
-
-## Basic Usage
-
-The simplest way to use templates is to define static permissions:
+`template` defines rules apart from `setup`, type-checked against the instance definition. A static template returns a function without parameters; a dynamic one takes your runtime values.
 
 ```ts
-const adminPermissions = permix.template({
+const editorPermissions = permix.template({
   post: {
     create: true,
-    read: true,
+    update: (post) => !post?.published,
   },
 })
 
-// Later, use the template to setup permissions
-permix.setup(adminPermissions())
-```
-
-## Dynamic Templates
-
-Templates can accept parameters to create dynamic permissions based on runtime values:
-
-```ts
-interface User {
-  id: string
-  role: string
-}
-
-const userPermissions = permix.template(({ id: userId }: User) => ({
+const userPermissions = permix.template(({ id }: User) => ({
   post: {
-    create: true,
-    read: true,
-    update: (post) => post?.authorId === userId,
+    create: false,
+    update: (post) => post?.authorId === id,
   },
 }))
 
-// Use with specific user data
 const user = await getUser()
-permix.setup(userPermissions(user))
+
+permix.setup(
+  user.role === 'editor' ? editorPermissions() : userPermissions(user)
+)
 ```
 
-## Type Safety
+## Type safety
 
-Templates maintain full type safety from your Permix instance definition:
+Rules that don't match the definition are a compile error:
 
 ```ts twoslash
 import { createPermix } from 'permix'
@@ -64,7 +40,6 @@ const permix = createPermix<{
 }>()
 
 // @errors: 2353
-// This will cause a TypeScript error
 const invalidTemplate = permix.template({
   post: {
     edit: true,
@@ -72,62 +47,20 @@ const invalidTemplate = permix.template({
 })
 ```
 
-## Role-Based Example
+## Standalone templates
 
-Templates are particularly useful for role-based permission systems:
-
-```ts
-const editorPermissions = permix.template({
-  post: {
-    create: true,
-    read: true,
-    update: (post) => !post?.published,
-    delete: (post) => !post?.published,
-  },
-})
-
-const userPermissions = permix.template(({ id: userId }: User) => ({
-  post: {
-    create: false,
-    read: true,
-    update: (post) => post?.authorId === userId,
-    delete: false,
-  },
-}))
-
-// Setup based on user role
-async function setupPermissions() {
-  const user = await getUser()
-  const permissionsMap = {
-    editor: () => editorPermissions(),
-    user: () => userPermissions(user),
-  }
-
-  return permix.setup(permissionsMap[user.role]())
-}
-```
-
-## Standalone Templates
-
-You can define permission templates outside of the Permix instance using the `Rules` type. This is useful when you want to organize your permission logic in separate files:
+Without an instance at hand, for example in a separate file, type the return value with `Rules` (or use [`createRules`](/docs/guide/setup) for static rules):
 
 ```ts twoslash title="/lib/permix-template-standalone.ts"
 import type { Rules } from 'permix'
 import { createPermix } from 'permix'
 
+type Post = { id: string; authorId: string }
+
 type PermissionsDefinition = {
-  post: [
-    { name: 'create'; type: { id: string; authorId: string } },
-    { name: 'read'; type: { id: string; authorId: string } },
-    { name: 'update'; type: { id: string; authorId: string } },
-    { name: 'delete'; type: { id: string; authorId: string } },
-  ]
+  post: ['create', { name: 'update'; type: Post }]
 }
 
-// It can be in separate file and imported here
-const permix = createPermix<PermissionsDefinition>()
-
-// Create a standalone template function
 function userPermissions(
   userId: string,
   role: 'admin' | 'user'
@@ -135,21 +68,12 @@ function userPermissions(
   return {
     post: {
       create: role === 'admin',
-      read: true,
       update: role === 'admin' ? true : (post) => post?.authorId === userId,
-      delete: role === 'admin',
     },
   }
 }
 
-// Later, use it with your Permix instance
-const permissions = userPermissions('1', 'admin')
+const permix = createPermix<PermissionsDefinition>()
 
-permix.setup(permissions)
+permix.setup(userPermissions('1', 'admin'))
 ```
-
-This approach allows you to:
-
-- Keep permission logic separate from your Permix instance
-- Reuse permission templates across different parts of your application
-- Maintain full type safety with your Permix definition

@@ -1,111 +1,48 @@
 ---
 title: Check
-description: Learn how to check permissions in your application
+description: Check permissions with permix.check
 icon: RiShieldCheckLine
 ---
 
-## Overview
-
-Permix provides the `check` method for verifying permissions. It returns a boolean indicating whether the action is allowed.
-
-## Dot paths
-
-Check a single action using a dot-separated path:
+`check` returns `true` when the action is allowed.
 
 ```ts
-permix.check('post.create') // returns true/false
-```
-
-## Multiple actions
-
-Combine multiple checks with a callback. All conditions must be truthy:
-
-```ts
-// Check if both create and read are allowed
-permix.check((c) => c('post.create') && c('post.read'))
-```
-
-## All
-
-Use the `~all` special token to verify if all possible actions in a subtree are permitted:
-
-```ts
-// Check if all post actions are allowed
-permix.check('post.~all')
-
-// Check if all actions in the entire permission tree are allowed
-permix.check('~all')
-```
-
-## Any
-
-Use the `~any` special token to verify if any action in a subtree is permitted:
-
-```ts
-// Check if any post action is allowed
-permix.check('post.~any')
-
-// Check if any action in the entire permission tree is allowed
-permix.check('~any')
-```
-
-<Callout>
-  `~all` and `~any` call function rules without data. A validator that needs
-  an entity (`post => post.authorId === userId`) usually returns `false` or
-  throws, and a thrown error counts as `false`, so `post.~all` is `false`
-  whenever the subtree holds such a rule. An empty subtree gives `true` for
-  `~all` and `false` for `~any`.
-</Callout>
-
-## Waiting for setup
-
-When permissions might be set up asynchronously, wait for the instance to be ready before checking:
-
-```ts
-setTimeout(() => {
-  permix.setup({
-    post: { create: true },
-  })
-}, 1000)
-
-await permix.isReadyAsync()
 permix.check('post.create')
+permix.check('post.update', post) // pass entity data to a function rule
+permix.check((c) => c('post.create') && c('post.read')) // combine checks
+permix.check('post.~all') // every action under post
+permix.check('~any') // any action in the tree
 ```
 
-<Callout>
-  In most cases you should use `check` directly. Use `isReadyAsync()` when you
-  need to ensure permissions are ready before checking, for example in route
-  middleware.
-</Callout>
+## Data-based rules
 
-## Data-Based
-
-You can define permissions that depend on the data being accessed:
+A function rule receives the data you pass to `check`. If you omit the data, the rule gets `undefined`.
 
 ```ts
 permix.setup({
   post: {
-    // Only allow updates if user is the author
-    update: (post) => post.authorId === currentUserId,
-    // Static permission
+    update: (post) => post?.authorId === currentUserId,
     read: true,
   },
 })
 
-// Check with data
-const post = { id: '1', authorId: 'user1' }
-
-permix.check('post.update', post) // true if currentUserId === 'user1'
+permix.check('post.update', { id: '1', authorId: 'user-1' })
 ```
 
-<Callout type="warn">
-  You can still check permissions without providing the data, but dynamic rules
-  that require entity data will return `false` in that case.
+## `~all` and `~any`
+
+`~all` is `true` when every action in the subtree is allowed, `~any` when at least one is. Prefix them with a path to scope the subtree, or use them alone for the whole tree.
+
+<Callout>
+  `~all` and `~any` call function rules without data, and a thrown error counts
+  as `false`. So `post.~all` is `false` whenever the subtree holds a rule that
+  needs an entity. An empty subtree gives `true` for `~all` and `false` for
+  `~any`.
 </Callout>
 
-## Type Safety
+## Type safety
 
-Permix provides full type safety for your permissions:
+Invalid paths are a compile error:
 
 ```ts twoslash
 import { createPermix } from 'permix'
@@ -120,17 +57,12 @@ permix.check('post.invalid-action')
 permix.check('invalid-entity.create')
 ```
 
-Invalid paths cause a TypeScript error at compile time. At runtime, checking an undefined path throws `PermixRuleNotDefinedError`.
-
 ## Errors
-
-Permix throws typed errors from `permix` when checks cannot run safely:
 
 | Error | When |
 | --- | --- |
-| `PermixNotReadyError` | `check()` or `dehydrate()` runs before any rules exist (no `setup()` and no initial rules). |
-| `PermixRuleNotDefinedError` | `check()` targets a path that is not present in the current rules object, or is deeper than the rules tree (for example rules `{ post: true }` with `check('post.create')`). |
+| `PermixNotReadyError` | `check()` or `dehydrate()` runs before any rules exist (no `setup()`, no initial rules, no `hydrate()`). |
+| `PermixRuleNotDefinedError` | `check()` targets a path missing from the current rules, or deeper than the rules tree (rules `{ post: true }` with `check('post.create')`). |
+| `PermixNotFoundError` | A [server integration](/docs/integrations/server)'s `getOrThrow()` or check middleware runs on a request where the setup middleware did not. |
 
-After `hydrate()`, boolean rules are available immediately — `check()` works even while `isReady()` is still `false`. Function-based rules still need a follow-up `setup()` on the client. See [Hydration](/docs/guide/hydration) and [Ready State](/docs/guide/ready).
-
-`PermixNotFoundError` is thrown by server integrations when middleware was not registered on the request — see [Server](/docs/integrations/server) and [Node.js](/docs/integrations/node).
+After `hydrate()`, boolean rules are checkable right away, even while `isReady()` is `false`. To wait for rules set up asynchronously, use [`isReadyAsync()`](/docs/guide/ready).
