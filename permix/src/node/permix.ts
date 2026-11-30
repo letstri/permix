@@ -37,7 +37,7 @@ function buildPermix<D extends Definition>(
 ) {
   const adapter = createAdapter<D, IncomingMessage, string | symbol>(
     resolveKey,
-    (req, key) => (req as any)[key]
+    (req, key) => Reflect.get(req, key)
   )
 
   function setupMiddleware(
@@ -46,11 +46,11 @@ function buildPermix<D extends Definition>(
       | Rules<D>
   ): Handler {
     return async (req, res, next) => {
-      ;(req as any)[resolveKey()] = await adapter.setup(callbackOrRules, {
+      Reflect.set(
         req,
-        res,
-        next,
-      })
+        resolveKey(),
+        await adapter.setup(callbackOrRules, { req, res, next })
+      )
       next()
     }
   }

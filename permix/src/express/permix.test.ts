@@ -316,7 +316,7 @@ describe(createPermix, () => {
     )
 
     app.get('/probe', (req, res) => {
-      res.json({ attached: Boolean((req as any)[key]) })
+      res.json({ attached: Boolean(Reflect.get(req, key)) })
     })
 
     const response = await request(app).get('/probe')

@@ -32,7 +32,7 @@ function buildPermix<D extends Definition>(
 ) {
   const adapter = createAdapter<D, ExpressRequest, string | symbol>(
     resolveKey,
-    (req, key) => (req as any)[key]
+    (req, key) => Reflect.get(req, key)
   )
 
   function setupMiddleware(
@@ -43,11 +43,11 @@ function buildPermix<D extends Definition>(
     // Express 4 ignores rejected promises, so failures must reach `next(error)`.
     return async (req, res, next) => {
       try {
-        ;(req as any)[resolveKey()] = await adapter.setup(callbackOrRules, {
+        Reflect.set(
           req,
-          res,
-          next,
-        })
+          resolveKey(),
+          await adapter.setup(callbackOrRules, { req, res, next })
+        )
       } catch (error) {
         next(error)
         return

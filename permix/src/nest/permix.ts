@@ -63,7 +63,7 @@ function buildPermix<D extends Definition>(
 
   const adapter = createAdapter<D, object, string | symbol>(
     resolveKey,
-    (req, key) => (req as any)[key]
+    (req, key) => Reflect.get(req, key)
   )
 
   /**

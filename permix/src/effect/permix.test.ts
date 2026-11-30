@@ -405,7 +405,8 @@ describe(createPermix, () => {
 
     const error = await Effect.runPromise(
       Effect.flip(
-        (permix.check as any)('nonexistent.create').pipe(
+        // @ts-expect-error -- unknown paths must fail at runtime
+        permix.check('nonexistent.create').pipe(
           Effect.provide(
             permix.layer({
               post: { create: true, read: false, update: false },

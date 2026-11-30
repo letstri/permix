@@ -282,7 +282,7 @@ describe(createPermix, () => {
       user: { delete: true },
     })(req, res, next)
 
-    expect(Boolean((req as any)[key])).toBe(true)
+    expect(Boolean(Reflect.get(req, key))).toBe(true)
   })
 })
 

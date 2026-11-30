@@ -778,9 +778,8 @@ describe('deep rules', () => {
         'post.toString',
         '__proto__.toString',
       ]) {
-        expect(() => permix.check(path as any)).toThrow(
-          PermixRuleNotDefinedError
-        )
+        // @ts-expect-error -- unknown paths must throw at runtime
+        expect(() => permix.check(path)).toThrow(PermixRuleNotDefinedError)
       }
     })
 
@@ -789,7 +788,8 @@ describe('deep rules', () => {
 
       permix.setup({ post: { read: false } })
 
-      expect(() => (permix.check as any)('post.missing', { id: 1 })).toThrow(
+      // @ts-expect-error -- unknown paths must throw at runtime
+      expect(() => permix.check('post.missing', { id: 1 })).toThrow(
         'Rule "post.missing" is not defined.'
       )
     })
@@ -802,9 +802,8 @@ describe('deep rules', () => {
       )
 
       expect(permix.check('post.read')).toBe(true)
-      expect(() => permix.check('admin.x' as any)).toThrow(
-        PermixRuleNotDefinedError
-      )
+      // @ts-expect-error -- unknown paths must throw at runtime
+      expect(() => permix.check('admin.x')).toThrow(PermixRuleNotDefinedError)
     })
   })
 
