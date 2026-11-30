@@ -304,6 +304,28 @@ permix.setup(session?.role === 'admin' ? adminTemplate() : guestTemplate())
 
 <Step>
 
+## Hooks
+
+Register hooks once, next to `createPermix`. Each request's instance forwards its `setup`, `ready` and `check` events to them, so module-scope hooks fire for every request:
+
+```ts title="lib/permix.ts"
+import { createPermix } from 'permix/next'
+
+export const permix = createPermix<{
+  post: ['create', 'read', 'update', 'delete']
+}>()
+
+permix.hook('check', ({ path, data }) => {
+  console.log(`Permission checked: ${path}`, data)
+})
+```
+
+`setup` and `ready` fire once per request when you call `permix.setup()`. `hookOnce` fires for the first request only.
+
+</Step>
+
+<Step>
+
 ## Example
 
 You can find a runnable example of the Next.js integration [here](https://github.com/letstri/permix/tree/main/examples/next).
@@ -342,6 +364,8 @@ Returns an object with the following methods:
 | `getRules()` | Return the current rules object for the request-scoped instance, or `null`. |
 | `dehydrate()` | Serialize the current request's rules to JSON (for `<PermixHydrate>` on the client). |
 | `template(rules)` | Create a reusable rule set. Same as the core [`template`](/docs/guide/template). |
+| `hook(name, fn)` | Listen to `setup`, `ready` or `check` on every request's instance. Returns a function that removes the listener. |
+| `hookOnce(name, fn)` | Like `hook`, but fires only once, for the first request that emits the event. |
 
 ## TanStack Start and other frameworks
 

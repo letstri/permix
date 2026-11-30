@@ -520,3 +520,60 @@ describe('key exposure', () => {
     expect(response.body).toStrictEqual({ error: 'session lookup failed' })
   })
 })
+
+describe('adapter-level hooks', () => {
+  it('should fire setup, ready and check for every request', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+    const events: string[] = []
+    permix.hook('setup', () => events.push('setup'))
+    permix.hook('ready', () => events.push('ready'))
+    permix.hook('check', ({ path }) => events.push(`check:${path}`))
+
+    const app = express()
+    app.use(
+      permix.setupMiddleware({
+        post: { create: true, read: false, update: false },
+        user: { delete: false },
+      })
+    )
+    app.get('/posts', permix.checkMiddleware('post.create'), (req, res) => {
+      res.json({ success: true })
+    })
+
+    await request(app).get('/posts')
+    await request(app).get('/posts')
+
+    expect(events).toStrictEqual([
+      'setup',
+      'ready',
+      'check:post.create',
+      'setup',
+      'ready',
+      'check:post.create',
+    ])
+  })
+
+  it('should fire hookOnce listeners for the first request only', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+    let readyCount = 0
+    permix.hookOnce('ready', () => {
+      readyCount++
+    })
+
+    const app = express()
+    app.use(
+      permix.setupMiddleware({
+        post: { create: true, read: false, update: false },
+        user: { delete: false },
+      })
+    )
+    app.get('/posts', (req, res) => {
+      res.json({ success: true })
+    })
+
+    await request(app).get('/posts')
+    await request(app).get('/posts')
+
+    expect(readyCount).toBe(1)
+  })
+})

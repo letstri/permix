@@ -1,16 +1,10 @@
 import { ORPCError, os } from '@orpc/server'
 
 import type { Permix as PermixCore } from '../core'
-import {
-  createCheckContext,
-  createHooks,
-  createPermix as createPermixCore,
-  createTemplate,
-  PermixNotFoundError,
-} from '../core'
+import { createAdapter } from '../core/adapter'
 import type { CheckArgs, CheckContext } from '../core/check'
 import type { Definition } from '../core/definitions'
-import type { PermixHooks, Rules, RulesPaths } from '../core/permix'
+import type { Rules } from '../core/permix'
 
 export interface PermixOptions<D extends Definition> {
   onForbidden?: (
@@ -25,66 +19,44 @@ function buildPermix<D extends Definition, const Key extends string>(
   resolveKey: () => string,
   options: PermixOptions<D> = {}
 ) {
-  const forbiddenHandler =
-    options.onForbidden ??
-    (() => {
-      throw new ORPCError('FORBIDDEN', {
-        message: 'You do not have permission to perform this action',
-      })
-    })
-
-  const hooks = createHooks<PermixHooks<D>>()
+  const adapter = createAdapter<
+    D,
+    Record<string, PermixCore<D> | undefined>,
+    string
+  >(resolveKey, (context, key) => context[key])
 
   const plugin = os.$context<{ [P in Key]: PermixCore<D> }>()
 
   function setupContext(rules: Rules<D>): { [P in Key]: PermixCore<D> } {
-    const instance = createPermixCore<D>(rules)
-    instance.hook('check', (context) => {
-      hooks.callHook('check', context)
-    })
-    return { [resolveKey()]: instance } as { [P in Key]: PermixCore<D> }
+    return { [resolveKey()]: adapter.create(rules) } as {
+      [P in Key]: PermixCore<D>
+    }
   }
 
   function checkMiddleware(...args: CheckArgs<D>) {
     return plugin.middleware(async (opts) => {
       const context = opts.context as Record<string, PermixCore<D>>
-      const instance = context[resolveKey()]
 
-      if (!instance) {
-        throw new PermixNotFoundError(resolveKey())
-      }
-
-      if (instance.check(...args)) {
+      if (adapter.getOrThrow(context).check(...args)) {
         return await opts.next()
       }
 
-      return forbiddenHandler({ ...opts, ...createCheckContext(...args) })
+      return await adapter.forbid(args, opts, {
+        onForbidden: options.onForbidden,
+        fallback: () => {
+          throw new ORPCError('FORBIDDEN', {
+            message: 'You do not have permission to perform this action',
+          })
+        },
+      })
     })
   }
 
-  function getRules(
-    context: Record<string, PermixCore<D> | undefined>
-  ): Rules<D> | null {
-    return context[resolveKey()]?.getRules() ?? null
-  }
-
-  function template<T = void>(rules: Rules<D> | ((param: T) => Rules<D>)) {
-    return createTemplate<D, T>(rules)
-  }
-
-  return {
+  return adapter.expose({
     setupContext,
     checkMiddleware,
-    getRules,
-    template,
-    hook: hooks.hook,
-    hookOnce: hooks.hookOnce,
-    get key() {
-      return resolveKey()
-    },
-    $inferDefinition: undefined as unknown as D,
-    $inferPath: undefined as unknown as RulesPaths<D>,
-  }
+    getRules: adapter.getRules,
+  })
 }
 
 /**

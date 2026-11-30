@@ -78,3 +78,59 @@ When using the callback form of `check()`, `path` will be `null`:
 permix.check((c) => c('post.create') && c('post.edit', { authorId: '1' }))
 // logs: Checking permission: null undefined
 ```
+
+## Server adapters and Next.js
+
+Server adapters (`permix/express`, `permix/hono`, `permix/trpc`, …) and `permix/next` create a fresh Permix instance for every request. Their `hook` and `hookOnce` register handlers on the factory instead, and every request's instance forwards its `setup`, `ready` and `check` events to them:
+
+```ts
+import { createPermix } from 'permix/express'
+
+const permix = createPermix<{
+  post: ['create', 'read']
+}>()
+
+// Fires for every request, when its instance is set up
+permix.hook('ready', () => {
+  console.log('Permissions are ready for this request')
+})
+
+// Fires for every check in every request
+permix.hook('check', ({ path }) => {
+  console.log(`Checking permission: ${path}`)
+})
+```
+
+Because each request starts with a new instance, `setup` and `ready` fire once per request. A `hookOnce` handler fires only for the first request that emits the event. With `permix/next`, register hooks at module scope next to `createPermix`, not inside a request.
+
+## Subscribing to state
+
+`subscribe` and `getSnapshot` expose the instance as an external store. The listener runs after every `setup()` and `hydrate()`, once both the rules and the readiness are updated. `getSnapshot()` returns the same object until the next change, so comparing it by identity is enough to detect updates:
+
+```ts
+import { createPermix } from 'permix'
+
+const permix = createPermix<{
+  post: ['create', 'read']
+}>()
+
+const unsubscribe = permix.subscribe(() => {
+  const { rules, isReady } = permix.getSnapshot()
+  console.log('Permissions changed', { rules, isReady })
+})
+
+permix.setup({ post: { create: true, read: true } })
+// logs: Permissions changed { rules: { post: { ... } }, isReady: true }
+
+unsubscribe()
+```
+
+The React, Vue, Solid and Svelte bindings use this API to re-render. It also fits React's `useSyncExternalStore` directly:
+
+```tsx
+const snapshot = useSyncExternalStore(
+  permix.subscribe,
+  permix.getSnapshot,
+  permix.getSnapshot
+)
+```

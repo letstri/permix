@@ -5,17 +5,11 @@ import type {
 import { createMiddleware } from '@tanstack/react-start'
 
 import type { Permix as PermixCore } from '../core'
-import {
-  createCheckContext,
-  createHooks,
-  createPermix as createPermixCore,
-  createTemplate,
-  PermixForbiddenError,
-  PermixNotFoundError,
-} from '../core'
+import { PermixForbiddenError } from '../core'
+import { createAdapter } from '../core/adapter'
 import type { CheckArgs, CheckContext } from '../core/check'
 import type { Definition } from '../core/definitions'
-import type { PermixHooks, Rules, RulesPaths } from '../core/permix'
+import type { Rules } from '../core/permix'
 import type { DehydratedState } from '../core/rules'
 import type { MaybePromise } from '../utils'
 
@@ -55,38 +49,11 @@ function buildPermix<D extends Definition>(
   resolveKey: () => string | symbol,
   options: PermixOptions<D> = {}
 ) {
-  const onForbidden =
-    options.onForbidden ??
-    (() => {
-      throw new PermixForbiddenError()
-    })
-
-  const hooks = createHooks<PermixHooks<D>>()
-
-  /**
-   * Returns the request-scoped Permix instance from a TanStack Start context
-   * object, or `null` when not set up yet.
-   */
-  function get(
-    context: Record<string | symbol, unknown> | null | undefined
-  ): PermixCore<D> | null {
-    const instance = context?.[resolveKey()] as PermixCore<D> | undefined
-    return instance ?? null
-  }
-
-  /**
-   * Like {@link get}, but throws {@link PermixNotFoundError} when the instance
-   * is missing.
-   */
-  function getOrThrow(
-    context: Record<string | symbol, unknown> | null | undefined
-  ): PermixCore<D> {
-    const instance = get(context)
-    if (!instance) {
-      throw new PermixNotFoundError(resolveKey())
-    }
-    return instance
-  }
+  const adapter = createAdapter<
+    D,
+    Record<string | symbol, unknown> | null | undefined,
+    string | symbol
+  >(resolveKey, (context, key) => context?.[key] as PermixCore<D> | undefined)
 
   /**
    * Build the server handler used by {@link setupMiddleware}, for passing to
@@ -124,18 +91,12 @@ function buildPermix<D extends Definition>(
       | ((context: SetupContext) => MaybePromise<Rules<D>>)
       | Rules<D>
   ) {
-    return async ({ next, request }: SetupHandlerContext): Promise<any> => {
-      const rules =
-        typeof callbackOrRules === 'function'
-          ? await callbackOrRules({ request })
-          : callbackOrRules
-
-      const instance = createPermixCore<D>(rules)
-      instance.hook('check', (context) => {
-        hooks.callHook('check', context)
+    return async ({ next, request }: SetupHandlerContext): Promise<any> =>
+      next({
+        context: {
+          [resolveKey()]: await adapter.setup(callbackOrRules, { request }),
+        },
       })
-      return next({ context: { [resolveKey()]: instance } })
-    }
   }
 
   /**
@@ -171,16 +132,20 @@ function buildPermix<D extends Definition>(
     ...args: CheckArgs<D>
   ) => ReturnType<typeof createMiddleware> = (...args) =>
     createMiddleware({ type: 'function' }).server(async ({ next, context }) => {
-      const permix = getOrThrow(context)
-
-      if (permix.check(...args)) {
+      if (adapter.getOrThrow(context).check(...args)) {
         return await next()
-      } else {
-        return await onForbidden({
-          next,
-          ...createCheckContext<D>(...args),
-        })
       }
+
+      return await adapter.forbid(
+        args,
+        { next },
+        {
+          onForbidden: options.onForbidden,
+          fallback: () => {
+            throw new PermixForbiddenError()
+          },
+        }
+      )
     }) as unknown as ReturnType<typeof createMiddleware>
 
   /**
@@ -189,36 +154,18 @@ function buildPermix<D extends Definition>(
   function dehydrate(
     context: Record<string | symbol, unknown> | null | undefined
   ): DehydratedState<D> {
-    return getOrThrow(context).dehydrate()
+    return adapter.getOrThrow(context).dehydrate()
   }
 
-  function getRules(
-    context: Record<string | symbol, unknown> | null | undefined
-  ): Rules<D> | null {
-    return get(context)?.getRules() ?? null
-  }
-
-  function template<T = void>(rules: Rules<D> | ((param: T) => Rules<D>)) {
-    return createTemplate<D, T>(rules)
-  }
-
-  return {
+  return adapter.expose({
     setupMiddleware,
     createSetupHandler,
     checkMiddleware,
-    get,
-    getOrThrow,
+    get: adapter.get,
+    getOrThrow: adapter.getOrThrow,
     dehydrate,
-    getRules,
-    template,
-    hook: hooks.hook,
-    hookOnce: hooks.hookOnce,
-    get key() {
-      return resolveKey()
-    },
-    $inferDefinition: undefined as unknown as D,
-    $inferPath: undefined as unknown as RulesPaths<D>,
-  }
+    getRules: adapter.getRules,
+  })
 }
 
 /**

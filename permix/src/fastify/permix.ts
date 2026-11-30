@@ -6,17 +6,10 @@ import type {
 } from 'fastify'
 import fp from 'fastify-plugin'
 
-import type { Permix as PermixCore } from '../core'
-import {
-  createCheckContext,
-  createHooks,
-  createPermix as createPermixCore,
-  createTemplate,
-  PermixNotFoundError,
-} from '../core'
+import { createAdapter } from '../core/adapter'
 import type { CheckArgs, CheckContext } from '../core/check'
 import type { Definition } from '../core/definitions'
-import type { PermixHooks, Rules, RulesPaths } from '../core/permix'
+import type { Permix as PermixCore, Rules } from '../core/permix'
 import type { MaybePromise } from '../utils'
 
 let pluginCounter = 0
@@ -40,34 +33,18 @@ function buildPermix<D extends Definition>(
   resolveKey: () => string | symbol,
   options: PermixOptions<D> = {}
 ) {
-  const onForbidden =
-    options.onForbidden ??
-    (({ reply }) => {
-      reply.status(403).send({ error: 'Forbidden' })
-    })
-
   const pluginName = `permix-${pluginCounter++}`
 
-  const hooks = createHooks<PermixHooks<D>>()
-
-  function get(request: FastifyRequest): PermixCore<D> | null {
-    try {
-      const instance = request.getDecorator<PermixCore<D> | undefined>(
-        resolveKey()
-      )
-      return instance ?? null
-    } catch {
-      return null
+  const adapter = createAdapter<D, FastifyRequest, string | symbol>(
+    resolveKey,
+    (request, key) => {
+      try {
+        return request.getDecorator<PermixCore<D> | undefined>(key)
+      } catch {
+        return null
+      }
     }
-  }
-
-  function getOrThrow(request: FastifyRequest): PermixCore<D> {
-    const instance = get(request)
-    if (!instance) {
-      throw new PermixNotFoundError(resolveKey())
-    }
-    return instance
-  }
+  )
 
   function setupMiddleware(
     callbackOrRules:
@@ -79,15 +56,10 @@ function buildPermix<D extends Definition>(
         fastify.decorateRequest(resolveKey(), null)
 
         fastify.addHook('onRequest', async (request, reply) => {
-          const rules =
-            typeof callbackOrRules === 'function'
-              ? await callbackOrRules({ request, reply })
-              : callbackOrRules
-          const instance = createPermixCore<D>(rules)
-          instance.hook('check', (context) => {
-            hooks.callHook('check', context)
-          })
-          request.setDecorator(resolveKey(), instance)
+          request.setDecorator(
+            resolveKey(),
+            await adapter.setup(callbackOrRules, { request, reply })
+          )
         })
       },
       {
@@ -100,48 +72,28 @@ function buildPermix<D extends Definition>(
   const checkMiddleware: (...args: CheckArgs<D>) => preHandlerHookHandler =
     (...args) =>
     async (request, reply) => {
-      const permix = get(request)
-
-      if (!permix) {
-        throw new PermixNotFoundError(resolveKey())
-      }
-
-      const allowed = permix.check(...args)
-
-      if (!allowed) {
-        await onForbidden({ request, reply, ...createCheckContext(...args) })
-
-        // Fail closed: a custom `onForbidden` that neither replies nor throws
-        // would otherwise let the route handler run.
-        if (!reply.sent) {
-          reply.status(403).send({ error: 'Forbidden' })
-        }
+      if (!adapter.getOrThrow(request).check(...args)) {
+        await adapter.forbid(
+          args,
+          { request, reply },
+          {
+            onForbidden: options.onForbidden,
+            fallback: ({ reply }) => {
+              reply.status(403).send({ error: 'Forbidden' })
+            },
+            handled: () => reply.sent,
+          }
+        )
       }
     }
 
-  function getRules(request: FastifyRequest): Rules<D> | null {
-    return get(request)?.getRules() ?? null
-  }
-
-  function template<T = void>(rules: Rules<D> | ((param: T) => Rules<D>)) {
-    return createTemplate<D, T>(rules)
-  }
-
-  return {
+  return adapter.expose({
     setupMiddleware,
     checkMiddleware,
-    template,
-    get,
-    getOrThrow,
-    getRules,
-    hook: hooks.hook,
-    hookOnce: hooks.hookOnce,
-    get key() {
-      return resolveKey()
-    },
-    $inferDefinition: undefined as unknown as D,
-    $inferPath: undefined as unknown as RulesPaths<D>,
-  }
+    get: adapter.get,
+    getOrThrow: adapter.getOrThrow,
+    getRules: adapter.getRules,
+  })
 }
 
 /**

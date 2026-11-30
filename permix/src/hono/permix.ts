@@ -1,17 +1,10 @@
 import type { Context, MiddlewareHandler } from 'hono'
 import { createMiddleware } from 'hono/factory'
 
-import type { Permix as PermixCore } from '../core'
-import {
-  createCheckContext,
-  createHooks,
-  createPermix as createPermixCore,
-  createTemplate,
-  PermixNotFoundError,
-} from '../core'
+import { createAdapter } from '../core/adapter'
 import type { CheckArgs, CheckContext } from '../core/check'
 import type { Definition } from '../core/definitions'
-import type { PermixHooks, Rules, RulesPaths } from '../core/permix'
+import type { Rules } from '../core/permix'
 import type { MaybePromise } from '../utils'
 
 export interface MiddlewareContext {
@@ -38,25 +31,10 @@ function buildPermix<D extends Definition>(
   resolveKey: () => string | symbol,
   options: PermixOptions<D> = {}
 ) {
-  const onForbidden =
-    options.onForbidden ?? (({ c }) => c.json({ error: 'Forbidden' }, 403))
-
-  const hooks = createHooks<PermixHooks<D>>()
-
-  function get(c: Context): PermixCore<D> | null {
-    const instance = c.get(keyToString(resolveKey())) as
-      | PermixCore<D>
-      | undefined
-    return instance ?? null
-  }
-
-  function getOrThrow(c: Context): PermixCore<D> {
-    const instance = get(c)
-    if (!instance) {
-      throw new PermixNotFoundError(resolveKey())
-    }
-    return instance
-  }
+  const adapter = createAdapter<D, Context, string | symbol>(
+    resolveKey,
+    (c, key) => c.get(keyToString(key))
+  )
 
   function setupMiddleware(
     callbackOrRules:
@@ -64,15 +42,10 @@ function buildPermix<D extends Definition>(
       | Rules<D>
   ): MiddlewareHandler {
     return createMiddleware(async (c, next) => {
-      const rules =
-        typeof callbackOrRules === 'function'
-          ? await callbackOrRules({ c })
-          : callbackOrRules
-      const instance = createPermixCore<D>(rules)
-      instance.hook('check', (context) => {
-        hooks.callHook('check', context)
-      })
-      c.set(keyToString(resolveKey()), instance)
+      c.set(
+        keyToString(resolveKey()),
+        await adapter.setup(callbackOrRules, { c })
+      )
       await next()
     })
   }
@@ -81,44 +54,27 @@ function buildPermix<D extends Definition>(
     ...args
   ) =>
     createMiddleware(async (c, next) => {
-      const permix = get(c)
-
-      if (!permix) {
-        throw new PermixNotFoundError(resolveKey())
-      }
-
-      const allowed = permix.check(...args)
-
-      if (!allowed) {
-        return await onForbidden({ c, ...createCheckContext(...args) })
+      if (!adapter.getOrThrow(c).check(...args)) {
+        return await adapter.forbid(
+          args,
+          { c },
+          {
+            onForbidden: options.onForbidden,
+            fallback: ({ c }) => c.json({ error: 'Forbidden' }, 403),
+          }
+        )
       }
 
       await next()
     })
 
-  function getRules(c: Context): Rules<D> | null {
-    return get(c)?.getRules() ?? null
-  }
-
-  function template<T = void>(rules: Rules<D> | ((param: T) => Rules<D>)) {
-    return createTemplate<D, T>(rules)
-  }
-
-  return {
+  return adapter.expose({
     setupMiddleware,
     checkMiddleware,
-    template,
-    get,
-    getOrThrow,
-    getRules,
-    hook: hooks.hook,
-    hookOnce: hooks.hookOnce,
-    get key() {
-      return resolveKey()
-    },
-    $inferDefinition: undefined as unknown as D,
-    $inferPath: undefined as unknown as RulesPaths<D>,
-  }
+    get: adapter.get,
+    getOrThrow: adapter.getOrThrow,
+    getRules: adapter.getRules,
+  })
 }
 
 /**

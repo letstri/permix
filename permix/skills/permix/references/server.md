@@ -96,6 +96,16 @@ app.get('/posts/:id', (req, res) => {
 })
 ```
 
+### Hooks
+
+Register `permix.hook(...)` once on the factory. Each request's instance forwards `setup`, `ready` and `check` to it, so `setup`/`ready` fire once per request; `hookOnce` fires for the first request only. Same for `permix/next` hooks registered at module scope.
+
+```ts
+permix.hook('check', ({ path, data }) => {
+  logger.debug({ path, data }, 'permission check')
+})
+```
+
 ## Package subpaths
 
 | Framework | Import |

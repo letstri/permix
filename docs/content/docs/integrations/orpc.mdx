@@ -242,10 +242,16 @@ const protectedMiddleware = orpcPermix.use(async ({ context, next }) => {
 
 ### Hooks
 
-You can register hooks at the factory level to listen for events across all requests:
+Register hooks once on the factory. Every request gets its own Permix instance, and each instance forwards its `setup`, `ready` and `check` events to these hooks, so `setup` and `ready` fire once per request and `check` fires on every check:
 
 ```ts
+permix.hook('ready', () => {
+  console.log('Permissions are ready for this request')
+})
+
 permix.hook('check', ({ path, data }) => {
   console.log(`Permission checked: ${path}`, data)
 })
 ```
+
+`hookOnce` fires for the first request only.
