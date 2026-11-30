@@ -91,6 +91,15 @@ export interface PermixHooks<D extends Definition = Definition> {
   check: (context: CheckContext<D>) => void
 }
 
+/**
+ * Immutable view of a Permix instance's state. A new object is created on
+ * every `setup()` and `hydrate()`, so identity comparison detects changes.
+ */
+export interface PermixSnapshot<D extends Definition> {
+  readonly rules: Rules<D> | null
+  readonly isReady: boolean
+}
+
 export interface Permix<D extends Definition> {
   /**
    * Provide the rules for this Permix instance. Must be called before `check()`.
@@ -247,6 +256,27 @@ export interface Permix<D extends Definition> {
   getRules: () => Rules<D> | null
 
   /**
+   * Returns the current {@link PermixSnapshot}. The same object is returned
+   * until the next `setup()` or `hydrate()`, which makes it usable as an
+   * external-store snapshot (e.g. React's `useSyncExternalStore`).
+   */
+  getSnapshot: () => PermixSnapshot<D>
+
+  /**
+   * Call `listener` after every `setup()` and `hydrate()`, once the new
+   * snapshot (rules and readiness) is in place. Returns an unsubscribe
+   * function.
+   *
+   * @example
+   * ```ts
+   * const unsubscribe = permix.subscribe(() => {
+   *   render(permix.getSnapshot())
+   * })
+   * ```
+   */
+  subscribe: (listener: () => void) => () => void
+
+  /**
    * Type-only carrier for the Permix definition schema. Use with `typeof` to
    * derive the definition without restating it. Always `undefined` at runtime.
    *
@@ -330,6 +360,16 @@ export function createPermix<D extends Definition>(
 
   const checkFn = createCheck<D>(() => rules)
 
+  let snapshot: PermixSnapshot<D> = { rules, isReady: ready }
+  const listeners = new Set<() => void>()
+
+  function commit() {
+    snapshot = { rules, isReady: ready }
+    for (const listener of listeners) {
+      listener()
+    }
+  }
+
   return {
     setup(r) {
       rules = createRules<D>(r)
@@ -339,6 +379,7 @@ export function createPermix<D extends Definition>(
         resolveReady()
         hooks.callHook('ready')
       }
+      commit()
     },
     check(...args: CheckArgs<D>): boolean {
       const context = createCheckContext<D>(...args)
@@ -354,6 +395,7 @@ export function createPermix<D extends Definition>(
     hydrate(state) {
       rules = hydrateRules(state)
       hooks.callHook('setup')
+      commit()
     },
     template(rules) {
       return createTemplate(rules)
@@ -363,6 +405,13 @@ export function createPermix<D extends Definition>(
     isReady: () => ready,
     isReadyAsync: () => readyPromise,
     getRules: () => rules,
+    getSnapshot: () => snapshot,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
     $inferDefinition: undefined as unknown as D,
     $inferPath: undefined as unknown as RulesPaths<D>,
   }

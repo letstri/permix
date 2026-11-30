@@ -807,4 +807,31 @@ describe('deep rules', () => {
       )
     })
   })
+
+  describe('subscribe', () => {
+    it('should notify after setup and hydrate with a fresh snapshot', () => {
+      const permix = createPermix<{ post: ['read'] }>()
+      const initial = permix.getSnapshot()
+      const snapshots: unknown[] = []
+
+      const unsubscribe = permix.subscribe(() => {
+        snapshots.push(permix.getSnapshot())
+      })
+
+      expect(initial).toStrictEqual({ rules: null, isReady: false })
+      expect(permix.getSnapshot()).toBe(initial)
+
+      permix.setup({ post: { read: true } })
+      permix.hydrate({ post: { read: false } })
+      unsubscribe()
+      permix.setup({ post: { read: true } })
+
+      expect(snapshots).toHaveLength(2)
+      expect(snapshots[0]).toMatchObject({ isReady: true })
+      expect(snapshots[1]).toStrictEqual({
+        rules: { post: { read: false } },
+        isReady: true,
+      })
+    })
+  })
 })

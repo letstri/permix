@@ -1,6 +1,7 @@
 import { getContext, onDestroy, setContext } from 'svelte'
 
 import type { Definition, Permix, Rules } from '../core'
+import { PermixNotReadyError } from '../core'
 
 export interface PermixContext<T extends Definition> {
   permix: Permix<T>
@@ -18,25 +19,23 @@ const PERMIX_CONTEXT_KEY = Symbol('svelte-permix')
  * @link https://permix.letstri.dev/docs/integrations/svelte
  */
 export function providePermix<T extends Definition>(permix: Permix<T>): void {
-  const context = $state<PermixContext<T>>({
+  let snapshot = $state.raw(permix.getSnapshot())
+
+  setContext<PermixContext<T>>(PERMIX_CONTEXT_KEY, {
     permix,
-    isReady: permix.isReady(),
-    rules: permix.getRules(),
+    get isReady() {
+      return snapshot.isReady
+    },
+    get rules() {
+      return snapshot.rules
+    },
   })
 
-  setContext(PERMIX_CONTEXT_KEY, context)
-
-  const setup = permix.hook('setup', () => {
-    context.rules = permix.getRules()
-  })
-  const ready = permix.hook('ready', () => {
-    context.isReady = permix.isReady()
-  })
-
-  onDestroy(() => {
-    setup()
-    ready()
-  })
+  onDestroy(
+    permix.subscribe(() => {
+      snapshot = permix.getSnapshot()
+    })
+  )
 }
 
 export function usePermixContext<T extends Definition>(): PermixContext<T> {
@@ -54,16 +53,23 @@ export function usePermixContext<T extends Definition>(): PermixContext<T> {
 /**
  * Access Permix check and readiness state inside a Svelte component.
  *
+ * Checks run against the instance from the nearest `<PermixProvider>` (or
+ * `<PermixHydrate>` during SSR); the `permix` argument only types the result.
+ *
  * @link https://permix.letstri.dev/docs/integrations/svelte
  */
 export function usePermix<T extends Definition>(
-  permix: Pick<Permix<T>, 'getRules' | 'check'>
+  _permix: Pick<Permix<T>, 'getRules' | 'check'>
 ) {
   const context = usePermixContext<T>()
 
-  // Reading `context.rules` keeps the caller reactive to `setup()`.
-  const check: Permix<T>['check'] = (...args) =>
-    (context.rules ? context.permix : permix).check(...args)
+  // Reading `rules` keeps the caller reactive to `setup()`/`hydrate()`.
+  const check: Permix<T>['check'] = (...args) => {
+    if (!context.rules) {
+      throw new PermixNotReadyError()
+    }
+    return context.permix.check(...args)
+  }
 
   return {
     check,

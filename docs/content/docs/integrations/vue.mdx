@@ -74,6 +74,8 @@ export function usePermissions() {
 }
 ```
 
+`usePermix` checks against the instance from the nearest `PermixProvider`; the `permix` argument only provides the types.
+
 </Step>
 
 <Step>
@@ -177,6 +179,14 @@ onMounted(() => {
   </PermixProvider>
 </template>
 ```
+
+<Callout>
+  During SSR, `PermixHydrate` hydrates a render-local instance instead of the
+  provider's, so concurrent requests never share hydrated rules through a
+  module-level instance. Read permissions through `usePermix` and `Check` in
+  server-rendered components: a direct `permix.check()` on the module-level
+  instance does not see the hydrated state on the server.
+</Callout>
 
 See the [Hydration guide](/docs/guide/hydration).
 

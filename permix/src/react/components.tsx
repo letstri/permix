@@ -8,6 +8,7 @@ import type {
   Permix,
   RulesPaths,
 } from '../core'
+import { createPermix } from '../core'
 import type { PermixContext } from './hooks'
 import { Context, usePermix, usePermixContext } from './hooks'
 
@@ -23,34 +24,20 @@ export function PermixProvider<D extends Definition>({
   children: React.ReactNode
   permix: Permix<D>
 }) {
-  const [context, setContext] = React.useState<PermixContext<D>>(() => ({
-    permix,
-    isReady: permix.isReady(),
-  }))
-
-  // Rules are read by `usePermix` straight from the instance; only readiness lives here.
-  React.useEffect(() => {
-    const sync = () => {
-      setContext((c) =>
-        c.permix === permix && c.isReady === permix.isReady()
-          ? c
-          : { permix, isReady: permix.isReady() }
-      )
-    }
-
-    const unsubscribe = permix.hook('ready', () => {
-      queueMicrotask(sync)
-    })
-    // Children's effects run before this one, so `setup()` may already have
-    // fired `ready` before we subscribed.
-    sync()
-
-    return unsubscribe
-  }, [permix])
+  const context = React.useMemo<PermixContext<D>>(() => ({ permix }), [permix])
 
   return <Context.Provider value={context}>{children}</Context.Provider>
 }
 
+/**
+ * Restores dehydrated server permissions for the subtree.
+ *
+ * In the browser it hydrates the provider's instance. During SSR it hydrates a
+ * render-local instance instead, so concurrent requests never share state
+ * through a module-level instance.
+ *
+ * @link https://permix.letstri.dev/docs/integrations/react
+ */
 export function PermixHydrate({
   children,
   state,
@@ -60,14 +47,22 @@ export function PermixHydrate({
 }) {
   const { permix } = usePermixContext()
 
-  // Run before children render so `check()` can use hydrated booleans on the first pass.
-  // `usePermix` reads rules from the instance during render, so descendants see this state.
-  // eslint-disable-next-line react/use-memo, react/void-use-memo
-  React.useMemo(() => {
-    permix.hydrate(state)
+  // Runs before children render so `check()` sees hydrated booleans on the first pass.
+  const local = React.useMemo(() => {
+    if (typeof window !== 'undefined') {
+      permix.hydrate(state)
+      return null
+    }
+    const instance = createPermix<any>()
+    instance.hydrate(state)
+    return { permix: instance }
   }, [permix, state])
 
-  return children
+  return local ? (
+    <Context.Provider value={local}>{children}</Context.Provider>
+  ) : (
+    children
+  )
 }
 
 export interface CheckProps<D extends Definition, P extends RulesPaths<D>> {

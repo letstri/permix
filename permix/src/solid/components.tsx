@@ -1,6 +1,11 @@
 import type { JSX } from 'solid-js'
-import { createMemo, createRenderEffect, onCleanup } from 'solid-js'
-import { createStore } from 'solid-js/store'
+import {
+  createMemo,
+  createRenderEffect,
+  createSignal,
+  onCleanup,
+} from 'solid-js'
+import { isServer } from 'solid-js/web'
 
 import type {
   CheckArgs,
@@ -10,6 +15,7 @@ import type {
   Permix,
   RulesPaths,
 } from '../core'
+import { createPermix } from '../core'
 import type { PermixContext } from './hooks'
 import { Context, usePermix, usePermixContext } from './hooks'
 
@@ -18,40 +24,59 @@ import { Context, usePermix, usePermixContext } from './hooks'
  *
  * @link https://permix.letstri.dev/docs/integrations/solid
  */
+function createPermixContext<D extends Definition>(
+  permix: Permix<D>
+): PermixContext<D> {
+  const [snapshot, setSnapshot] = createSignal(permix.getSnapshot())
+
+  onCleanup(
+    permix.subscribe(() => {
+      setSnapshot(permix.getSnapshot())
+    })
+  )
+
+  return {
+    permix,
+    get isReady() {
+      return snapshot().isReady
+    },
+    get rules() {
+      return snapshot().rules
+    },
+  }
+}
+
 export function PermixProvider<D extends Definition>(props: {
   children: JSX.Element
   permix: Permix<D>
 }): JSX.Element {
-  const [context, setContext] = createStore<PermixContext<D>>({
-    permix: props.permix,
-    isReady: props.permix.isReady(),
-    rules: props.permix.getRules(),
-    version: 0,
-  })
-
-  createRenderEffect(() => {
-    const setup = props.permix.hook('setup', () => {
-      setContext('rules', props.permix.getRules())
-      setContext('version', (v) => v + 1)
-    })
-    const ready = props.permix.hook('ready', () => {
-      setContext('isReady', props.permix.isReady())
-    })
-
-    onCleanup(() => {
-      setup()
-      ready()
-    })
-  })
+  const context = createPermixContext(props.permix)
 
   return <Context.Provider value={context}>{props.children}</Context.Provider>
 }
 
+/**
+ * Restores dehydrated server permissions for the subtree. In the browser it
+ * hydrates the provider's instance; during SSR it uses a render-local one, so
+ * concurrent requests never share state through a module-level instance.
+ *
+ * @link https://permix.letstri.dev/docs/integrations/solid
+ */
 export function PermixHydrate(props: {
   children: JSX.Element
   state: DehydratedState<any>
 }) {
   const context = usePermixContext()
+
+  if (isServer) {
+    const local = createPermix<any>()
+    local.hydrate(props.state)
+    const localContext = createPermixContext(local)
+
+    return (
+      <Context.Provider value={localContext}>{props.children}</Context.Provider>
+    )
+  }
 
   createRenderEffect(() => {
     context.permix.hydrate(props.state)

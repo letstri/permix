@@ -1,6 +1,7 @@
 <script lang="ts" generics="D extends Definition, P extends RulesPaths<D>">
 import type { Snippet } from 'svelte'
 import type { CheckArgs, DataAtPath, Definition, RulesPaths } from '../core'
+import { PermixNotReadyError } from '../core'
 import { usePermixContext } from './context.svelte'
 
 const {
@@ -20,8 +21,10 @@ const {
 const context = usePermixContext<D>()
 
 const hasPermission = $derived.by(() => {
-  // Read `context.rules` so the check re-runs after `setup()`/`hydrate()`.
-  void context.rules
+  // Reading `context.rules` re-runs the check after `setup()`/`hydrate()`.
+  if (!context.rules) {
+    throw new PermixNotReadyError()
+  }
   return context.permix.check(...([path, data] as unknown as CheckArgs<D>))
 })
 </script>

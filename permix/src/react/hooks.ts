@@ -1,10 +1,9 @@
 import * as React from 'react'
 
-import type { Definition, Permix, Rules } from '../core'
+import type { Definition, Permix } from '../core'
 
 export interface PermixContext<T extends Definition> {
   permix: Permix<T>
-  isReady: boolean
 }
 
 export const Context = React.createContext<PermixContext<any>>(null!)
@@ -24,41 +23,43 @@ export function usePermixContext() {
 /**
  * Access Permix check and readiness state inside a React component.
  *
+ * Checks run against the instance from the nearest `<PermixProvider>` (or
+ * `<PermixHydrate>` during SSR); the `permix` argument only types the result.
+ *
  * @link https://permix.letstri.dev/docs/integrations/react
  */
 export function usePermix<T extends Definition>(
-  permix: Pick<Permix<T>, 'getRules' | 'check'>
+  _permix: Pick<Permix<T>, 'getRules' | 'check'>
 ) {
-  const { permix: instance, isReady } = usePermixContext()
+  const { permix: instance } = usePermixContext() as PermixContext<T>
 
-  // `hydrate()` fires `setup` while `PermixHydrate` renders; defer to avoid
+  // `hydrate()` notifies while `PermixHydrate` renders; defer to avoid
   // updating this component during another component's render.
   const subscribe = React.useCallback(
     (onChange: () => void) =>
-      instance.hook('setup', () => {
+      instance.subscribe(() => {
         queueMicrotask(onChange)
       }),
     [instance]
   )
-  const getRules = React.useCallback(
-    () => (instance.getRules() ?? permix.getRules()) as Rules<T> | null,
-    [instance, permix]
+
+  // Read the snapshot on every render instead of a provider copy, so a
+  // `PermixHydrate` above this component applies in the same pass (incl. SSR).
+  const snapshot = React.useSyncExternalStore(
+    subscribe,
+    instance.getSnapshot,
+    instance.getSnapshot
   )
 
-  // Read rules from the instance on every render instead of a provider snapshot,
-  // so a `PermixHydrate` above this component applies in the same pass (incl. SSR).
-  const rules = React.useSyncExternalStore(subscribe, getRules, getRules)
-
   // `check` reads the instance when called, so a handler that runs right after
-  // `setup()` doesn't wait for the re-render; `rules` only changes its identity.
-  // Going through `.check()` keeps the instance's `check` hook firing.
+  // `setup()` doesn't wait for the re-render; `snapshot` only changes its identity.
   const check: Permix<T>['check'] = React.useMemo(
     () =>
       (...args) =>
-        ((instance.getRules() ? instance : permix) as Permix<T>).check(...args),
+        instance.check(...args),
     // eslint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps
-    [instance, permix, rules]
+    [instance, snapshot]
   )
 
-  return { check, isReady }
+  return { check, isReady: snapshot.isReady }
 }

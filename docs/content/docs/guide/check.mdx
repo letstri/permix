@@ -49,6 +49,14 @@ permix.check('post.~any')
 permix.check('~any')
 ```
 
+<Callout>
+  `~all` and `~any` call function rules without data. A validator that needs
+  an entity (`post => post.authorId === userId`) usually returns `false` or
+  throws, and a thrown error counts as `false`, so `post.~all` is `false`
+  whenever the subtree holds such a rule. An empty subtree gives `true` for
+  `~all` and `false` for `~any`.
+</Callout>
+
 ## Waiting for setup
 
 When permissions might be set up asynchronously, wait for the instance to be ready before checking:
