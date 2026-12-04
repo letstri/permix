@@ -14,6 +14,8 @@
     "update": "taze -r -I major"
   },
   "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
     "husky": "^9.1.7",
     "npm-run-all2": "^9.1.0",
     "oxfmt": "^0.80.0",
