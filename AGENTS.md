@@ -40,3 +40,9 @@ cd docs && pnpm check-types  # fumadocs-mdx + tsc for docs only
 ```
 
 Do not commit unless the user asks.
+
+## Commits and releases
+
+Commit messages and PR titles follow [Conventional Commits](https://www.conventionalcommits.org) (`feat(react): …`, `fix: …`, `docs: …`, `chore: release v4.6.0`). The husky `commit-msg` hook and the Conventional Commits workflow enforce this with commitlint.
+
+GitHub release notes are generated from these messages: the `Build and publish` workflow tags `v<version>` after `npm publish` and runs changelogithub, which lists `feat`, `fix` and `perf` commits since the previous tag. Use `!` (`feat!: …`) for breaking changes so they get their own section.
