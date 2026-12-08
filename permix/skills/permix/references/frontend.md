@@ -134,7 +134,7 @@ export default definePermixContext(async (event) => {
 })
 ```
 
-Auto-imports: `usePermix(name?)` (`check` returns `false` until ready, never throws), `refreshPermix()` (call after login/logout), `<PermixCheck path :data reverse instance>`, `definePageMeta({ permix: 'post.create' | { path, instance?, redirect? } })`; on the server `requirePermission(event, path, data?)` (403), `getPermix(event, name?)`, `getPermixContext(event)`.
+Auto-imports: `usePermix(name?)` (`check` returns `false` until ready, never throws), `refreshPermix()` (call after login/logout; re-checks the current page rule), `<PermixCheck path :data reverse instance>`, `definePageMeta({ permix: 'post.create' | { path, instance?, redirect? } })`; on the server `requirePermission(event, path, data?)` (403), `getPermix(event, name?)`, `getPermixContext(event)`.
 
 Extra instances: one file per instance in `shared/permix/<name>.ts` (`index.ts` = default), all fed the same context.
 
@@ -143,6 +143,9 @@ Pitfalls:
 - `import { definePermix } from 'permix/nuxt'` fails the build — Nuxt forbids importing a module entry from runtime code; use `permix/nuxt/define`.
 - Never put secrets in the context: it is sent to the browser.
 - `prerender` / `swr` / `isr` / `cache` / `ssr: false` pages render without permissions and load them from `/_permix` after hydration — gate their UI on `isReady`.
+- Don't protect pages behind `prerender` / `swr` / `isr` / `cache` rules: their HTML is shared, so the server can't enforce `definePageMeta({ permix })` there. Guard data with `requirePermission` in server routes.
+- Needs a server: with `nuxt generate` / static hosting every check denies.
+- With auto-imports off, import server helpers from `permix/nuxt/server`.
 
 ## Solid
 

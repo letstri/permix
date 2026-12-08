@@ -6,12 +6,17 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import permixModule from './module'
+import permixModule, { normalizeEndpoint } from './module'
 
 const { join } = path
 
-function createNuxt(rootDir: string, permix?: Record<string, unknown>) {
+function createNuxt(
+  rootDir: string,
+  permix?: Record<string, unknown>,
+  extra: Record<string, unknown> = {}
+) {
   const hooks = new Map<string, ((...args: any[]) => any)[]>()
+  const called: string[] = []
 
   const nuxt = {
     options: {
@@ -24,9 +29,13 @@ function createNuxt(rootDir: string, permix?: Record<string, unknown>) {
       build: { transpile: [] as any[], templates: [] as any[] },
       runtimeConfig: { public: {} as Record<string, any> },
       permix,
+      ...extra,
     },
     hook(name: string, fn: (...args: any[]) => any) {
       hooks.set(name, [...(hooks.get(name) ?? []), fn])
+    },
+    callHook(name: string) {
+      called.push(name)
     },
   }
 
@@ -44,7 +53,7 @@ function createNuxt(rootDir: string, permix?: Record<string, unknown>) {
     return found.getContents()
   }
 
-  return { nuxt, callHook, template }
+  return { nuxt, callHook, template, called }
 }
 
 function write(path: string, content = 'export default {}') {
@@ -203,6 +212,110 @@ describe('permix/nuxt module', () => {
     const inline = createNuxt(rootDir, { endpoint: '/api/permix' })
     permixModule({ endpoint: '/x' }, inline.nuxt)
     expect(inline.nuxt.options.runtimeConfig.public.permix.endpoint).toBe('/x')
+  })
+
+  it('keeps the endpoint out of every cache, even under catch-all rules', async () => {
+    write(join(rootDir, 'shared/permix.ts'))
+    const { nuxt, callHook } = createNuxt(rootDir)
+
+    permixModule({}, nuxt)
+
+    const config: any = {
+      routeRules: {
+        '/**': { isr: 60 },
+        '/_permix': { headers: { 'x-custom': '1' } },
+      },
+    }
+    await callHook('nitro:config', config)
+
+    expect(config.routeRules['/_permix']).toStrictEqual({
+      cache: false,
+      swr: false,
+      isr: false,
+      prerender: false,
+      headers: { 'x-custom': '1', 'cache-control': 'private, no-store' },
+    })
+    expect(config.routeRules['/**']).toStrictEqual({ isr: 60 })
+  })
+
+  it('respects disabled Nitro imports', async () => {
+    write(join(rootDir, 'shared/permix.ts'))
+    const { nuxt, callHook } = createNuxt(rootDir)
+
+    permixModule({}, nuxt)
+
+    const config: any = { imports: false }
+    await callHook('nitro:config', config)
+    expect(config.imports).toBe(false)
+  })
+
+  it('normalizes the endpoint', () => {
+    expect(normalizeEndpoint('api/_permix')).toBe('/api/_permix')
+    expect(normalizeEndpoint('/api/_permix/')).toBe('/api/_permix')
+    expect(normalizeEndpoint('//x')).toBe('/x')
+  })
+
+  it('throws when two files define the same instance', () => {
+    write(join(rootDir, 'shared/permix.ts'))
+    write(join(rootDir, 'shared/permix/index.ts'))
+    const { nuxt } = createNuxt(rootDir)
+
+    expect(() => {
+      permixModule({}, nuxt)
+    }).toThrow('define the "default" instance')
+  })
+
+  it('collects instances and the context file from layers, project first', () => {
+    const layerDir = join(rootDir, 'layer')
+    write(join(rootDir, 'shared/permix.ts'))
+    write(join(layerDir, 'shared/permix/index.ts'))
+    write(join(layerDir, 'shared/permix/flags.ts'))
+    write(join(layerDir, 'server/permix.ts'))
+    const { nuxt, template, callHook } = createNuxt(rootDir, undefined, {
+      _layers: [{ config: { rootDir } }, { config: { rootDir: layerDir } }],
+    })
+
+    permixModule({}, nuxt)
+
+    const instances = template('permix/instances.mjs')
+    expect(instances).toContain(join(rootDir, 'shared/permix.ts'))
+    expect(instances).not.toContain(join(layerDir, 'shared/permix/index.ts'))
+    expect(instances).toContain(join(layerDir, 'shared/permix/flags.ts'))
+
+    const config: any = {}
+    void callHook('nitro:config', config)
+    expect(config.virtual['#permix/server']).toContain(
+      join(layerDir, 'server/permix.ts')
+    )
+  })
+
+  it('restarts Nuxt when an instance or the context file is added or removed', async () => {
+    write(join(rootDir, 'shared/permix.ts'))
+    const { nuxt, callHook, called } = createNuxt(rootDir)
+
+    permixModule({}, nuxt)
+
+    await callHook('builder:watch', 'change', 'shared/permix.ts')
+    await callHook('builder:watch', 'add', 'shared/users.ts')
+    expect(called).toStrictEqual([])
+
+    await callHook('builder:watch', 'add', 'shared/permix/flags.ts')
+    await callHook('builder:watch', 'unlink', 'server/permix.ts')
+    expect(called).toStrictEqual(['restart', 'restart'])
+  })
+
+  it('types the `permix` key of nuxt.config', async () => {
+    write(join(rootDir, 'shared/permix.ts'))
+    const { nuxt, callHook, template } = createNuxt(rootDir)
+
+    permixModule({}, nuxt)
+
+    const payload: any = {}
+    await callHook('prepare:types', payload)
+    expect(payload.nodeReferences[0].path).toMatch(/permix-config\.d\.ts$/)
+    expect(template('types/permix-config.d.ts')).toContain(
+      `permix?: import('permix/nuxt').ModuleOptions`
+    )
   })
 
   it('exposes module meta', async () => {

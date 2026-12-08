@@ -6,7 +6,7 @@ import {
 } from '#imports'
 
 import type { PermixPayload } from './setup'
-import { setupOnClient, setupOnServer } from './setup'
+import { resolveEndpointURL, setupOnClient, setupOnServer } from './setup'
 import { createPermixAppState, providePermixAppState } from './state'
 
 export default defineNuxtPlugin({
@@ -14,7 +14,7 @@ export default defineNuxtPlugin({
   async setup(nuxtApp: any) {
     const config = useRuntimeConfig()
     const { endpoint } = config.public.permix as { endpoint: string }
-    const url = (config.app.baseURL ?? '/').replace(/\/$/, '') + endpoint
+    const url = resolveEndpointURL(config.app.baseURL ?? '/', endpoint)
 
     const state = createPermixAppState(async () => {
       const response = await (globalThis as any).$fetch(url)

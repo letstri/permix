@@ -5,45 +5,25 @@ import {
   navigateTo,
 } from '#imports'
 
-import type { PermixPageRule } from '../../define'
+import { evaluatePageGuard } from './guard'
 import { usePermixAppState } from './state'
 
 /**
  * Global route middleware for `definePageMeta({ permix: ... })`.
  */
 export default defineNuxtRouteMiddleware(async (to: any) => {
-  const rule = to.meta?.permix as PermixPageRule | undefined
-  if (!rule) {
+  const denied = await evaluatePageGuard(usePermixAppState(), to.meta?.permix, {
+    server: Boolean(import.meta.server),
+    dev: Boolean(import.meta.dev),
+    path: to.path,
+  })
+
+  if (!denied) {
     return
   }
 
-  const {
-    path,
-    instance = 'default',
-    redirect,
-  } = typeof rule === 'string'
-    ? { path: rule, instance: 'default', redirect: undefined }
-    : (rule as { path: string; instance?: string; redirect?: string })
-
-  const state = usePermixAppState()
-
-  // Shared pages (prerender / cache / SPA) render without a context on the
-  // server. The check runs in the browser once the context is loaded.
-  if (import.meta.server && !state.visible.value) {
-    return
-  }
-
-  await state.resolved
-
-  const permix = state.instances[instance]
-  const allowed = Boolean(permix?.isReady() && permix.check(path as never))
-
-  if (allowed) {
-    return
-  }
-
-  if (redirect) {
-    return navigateTo(redirect)
+  if (denied.redirect) {
+    return navigateTo(denied.redirect)
   }
 
   return abortNavigation(

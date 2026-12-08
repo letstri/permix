@@ -32,6 +32,15 @@ export function isSharedRoute(event: any, path: string): boolean {
 }
 
 /**
+ * `baseURL` + endpoint, absolute from the origin. A relative `baseURL` (`./`)
+ * would resolve against the current page.
+ */
+export function resolveEndpointURL(baseURL: string, endpoint: string): string {
+  const base = `/${baseURL.replaceAll(/^\.?\/+|\/+$/g, '')}`
+  return `${base === '/' ? '' : base}/${endpoint.replace(/^\/+/, '')}`
+}
+
+/**
  * Server render: resolve the request context, unless the HTML is shared
  * between users, then leave permissions to the browser.
  */
@@ -41,11 +50,26 @@ export async function setupOnServer(
   { event, path, prerender }: { event: any; path: string; prerender: boolean }
 ): Promise<void> {
   if (prerender || isSharedRoute(event, path)) {
+    state.shared = true
     nuxtApp.payload.permix = null
     return
   }
 
-  const context = await event.context.$permix.context()
+  let context: unknown
+  try {
+    context = await event.context.$permix.context()
+  } catch (error) {
+    // Fail closed instead of failing every page: checks deny, protected pages
+    // get a 403, and the browser retries through the endpoint.
+    console.error(
+      '[permix] Resolving the context (server/permix.ts) failed, denying every check.',
+      error
+    )
+    state.fail()
+    nuxtApp.payload.permix = null
+    return
+  }
+
   state.apply(context)
   state.visible.value = true
   nuxtApp.payload.permix = { context } satisfies PermixPayload

@@ -9,6 +9,7 @@ interface ImportMeta {
   readonly server: boolean
   readonly client: boolean
   readonly prerender: boolean
+  readonly dev: boolean
 }
 
 declare module '#imports' {
@@ -22,6 +23,7 @@ declare module '#imports' {
   export const useRuntimeConfig: () => any
   export const getRouteRules: (options: { path: string }) => Record<string, any>
   export const navigateTo: (to: string) => any
+  export const showError: (error: unknown) => any
   export const abortNavigation: (error?: unknown) => any
   export const createError: (input: {
     statusCode: number

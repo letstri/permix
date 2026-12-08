@@ -12,6 +12,14 @@ export interface ModuleOptions {
   endpoint?: string
 }
 
+interface LayerLike {
+  config: {
+    rootDir: string
+    serverDir?: string
+    dir?: { shared?: string }
+  }
+}
+
 /** The subset of the Nuxt instance the module touches. Kept structural so the
  * package needs no `@nuxt/kit` / `@nuxt/schema` dependency. */
 interface NuxtLike {
@@ -20,6 +28,7 @@ interface NuxtLike {
     buildDir: string
     serverDir: string
     dir?: { shared?: string }
+    _layers?: LayerLike[]
     alias: Record<string, string>
     plugins: (string | { src: string; mode?: string })[]
     build: { transpile: (string | RegExp)[]; templates: any[] }
@@ -27,9 +36,22 @@ interface NuxtLike {
     permix?: ModuleOptions
   }
   hook: (name: string, fn: (...args: any[]) => any) => void
+  callHook?: (name: string, ...args: any[]) => any
 }
 
 const EXTENSIONS = ['.ts', '.mts', '.js', '.mjs']
+
+const SERVER_UTILS = [
+  'definePermixContext',
+  'getPermix',
+  'getPermixContext',
+  'requirePermission',
+]
+
+/** `api/_permix`, `/api/_permix/` → `/api/_permix` */
+export function normalizeEndpoint(endpoint: string): string {
+  return `/${endpoint.replaceAll(/^\/+|\/+$/g, '')}`
+}
 
 /**
  * Nuxt module. Register with `modules: ['permix/nuxt']`.
@@ -41,28 +63,41 @@ export default function permixModule(
   nuxt: NuxtLike
 ) {
   const { basename, dirname, extname, join, relative, resolve } = path
-  const options: Required<ModuleOptions> = {
+  const options = {
     endpoint: '/_permix',
     ...nuxt.options.permix,
     ...inlineOptions,
   }
+  const endpoint = normalizeEndpoint(options.endpoint)
 
   const runtimeDir = fileURLToPath(new URL('runtime', import.meta.url))
-  const runtime = (path: string) => join(runtimeDir, path)
+  const runtime = (file: string) => join(runtimeDir, file)
 
   const findFile = (base: string) =>
     EXTENSIONS.map((ext) => base + ext).find((file) => existsSync(file))
 
-  function scanInstances() {
-    const sharedDir = resolve(
-      nuxt.options.rootDir,
-      nuxt.options.dir?.shared ?? 'shared'
-    )
-    const instances = new Map<string, string>()
+  // The project comes first in `_layers`, so its files win over extended
+  // layers' files of the same name.
+  const layers: LayerLike['config'][] = nuxt.options._layers?.map(
+    (layer) => layer.config
+  ) ?? [{ rootDir: nuxt.options.rootDir, dir: nuxt.options.dir }]
+
+  const sharedDirs = layers.map((layer) =>
+    resolve(layer.rootDir, layer.dir?.shared ?? 'shared')
+  )
+  const serverDirs = [
+    nuxt.options.serverDir,
+    ...layers.map((layer) =>
+      resolve(layer.rootDir, layer.serverDir ?? 'server')
+    ),
+  ]
+
+  function scanLayer(sharedDir: string) {
+    const found = new Map<string, string>()
 
     const single = findFile(join(sharedDir, 'permix'))
     if (single) {
-      instances.set('default', single)
+      found.set('default', single)
     }
 
     const dir = join(sharedDir, 'permix')
@@ -71,15 +106,29 @@ export default function permixModule(
         if (!EXTENSIONS.includes(extname(file)) || file.endsWith('.d.ts')) {
           continue
         }
-        const name = basename(file, extname(file))
-        instances.set(name === 'index' ? 'default' : name, join(dir, file))
+        const base = basename(file, extname(file))
+        const name = base === 'index' ? 'default' : base
+        const existing = found.get(name)
+        if (existing) {
+          throw new Error(
+            `[permix] Both ${relative(nuxt.options.rootDir, existing)} and ${relative(nuxt.options.rootDir, join(dir, file))} define the "${name}" instance. Keep one.`
+          )
+        }
+        found.set(name, join(dir, file))
       }
     }
 
-    return instances
+    return found
   }
 
-  const instances = scanInstances()
+  const instances = new Map<string, string>()
+  for (const sharedDir of sharedDirs) {
+    for (const [name, file] of scanLayer(sharedDir)) {
+      if (!instances.has(name)) {
+        instances.set(name, file)
+      }
+    }
+  }
 
   if (instances.size === 0) {
     console.warn(
@@ -87,9 +136,30 @@ export default function permixModule(
     )
   }
 
-  const serverContextFile = findFile(join(nuxt.options.serverDir, 'permix'))
+  const serverContextFile = serverDirs
+    .map((dir) => findFile(join(dir, 'permix')))
+    .find(Boolean)
 
-  nuxt.options.runtimeConfig.public.permix = { endpoint: options.endpoint }
+  nuxt.options.runtimeConfig.public.permix = { endpoint }
+
+  // Adding or removing an instance or the context file changes generated
+  // code and types: restart in dev.
+  const watchedFiles = new Set(
+    [...sharedDirs, ...serverDirs].map((dir) => join(dir, 'permix'))
+  )
+  const watchedDirs = sharedDirs.map((dir) => join(dir, 'permix') + path.sep)
+  nuxt.hook('builder:watch', async (event: string, file: string) => {
+    if (event !== 'add' && event !== 'unlink') {
+      return
+    }
+    const absolute = resolve(nuxt.options.rootDir, file)
+    if (
+      watchedFiles.has(absolute.replace(/\.[cm]?[jt]s$/, '')) ||
+      watchedDirs.some((dir) => absolute.startsWith(dir))
+    ) {
+      await nuxt.callHook?.('restart')
+    }
+  })
 
   // `#permix/instances`: the shared rules, imported by both the app and Nitro.
   const instancesFile = join(nuxt.options.buildDir, 'permix/instances.mjs')
@@ -115,8 +185,10 @@ export default function permixModule(
   const typesFile = join(nuxt.options.buildDir, 'types/permix.d.ts')
   const typesDir = dirname(typesFile)
   const importPath = (file: string) => {
-    const path = relative(typesDir, file).replace(/\.[cm]?[jt]s$/, '')
-    return JSON.stringify(path.startsWith('.') ? path : `./${path}`)
+    const relativePath = relative(typesDir, file).replace(/\.[cm]?[jt]s$/, '')
+    return JSON.stringify(
+      relativePath.startsWith('.') ? relativePath : `./${relativePath}`
+    )
   }
   nuxt.options.build.templates.push({
     filename: 'types/permix.d.ts',
@@ -142,12 +214,7 @@ export default function permixModule(
         `export {}`,
       ].join('\n'),
   })
-  nuxt.hook('prepare:types', (payload: any) => {
-    payload.references ||= []
-    payload.references.push({ path: typesFile })
-    payload.sharedReferences ||= []
-    payload.sharedReferences.push({ path: typesFile })
-  })
+
   // Server only: `h3` resolves in Nitro's tsconfig, not in the app's.
   const nitroTypesFile = join(nuxt.options.buildDir, 'types/permix-nitro.d.ts')
   nuxt.options.build.templates.push({
@@ -163,6 +230,38 @@ export default function permixModule(
         `}`,
         `export {}`,
       ].join('\n'),
+  })
+
+  // `nuxt.config.ts`: type the `permix` key (`@nuxt/schema` resolves there).
+  const configTypesFile = join(
+    nuxt.options.buildDir,
+    'types/permix-config.d.ts'
+  )
+  nuxt.options.build.templates.push({
+    filename: 'types/permix-config.d.ts',
+    dst: configTypesFile,
+    write: true,
+    getContents: () =>
+      [
+        `declare module '@nuxt/schema' {`,
+        `  interface NuxtConfig {`,
+        `    permix?: import('permix/nuxt').ModuleOptions`,
+        `  }`,
+        `  interface NuxtOptions {`,
+        `    permix?: import('permix/nuxt').ModuleOptions`,
+        `  }`,
+        `}`,
+        `export {}`,
+      ].join('\n'),
+  })
+
+  nuxt.hook('prepare:types', (payload: any) => {
+    payload.references ||= []
+    payload.references.push({ path: typesFile })
+    payload.sharedReferences ||= []
+    payload.sharedReferences.push({ path: typesFile })
+    payload.nodeReferences ||= []
+    payload.nodeReferences.push({ path: configTypesFile })
   })
   nuxt.hook('nitro:prepare:types', (payload: any) => {
     payload.references ||= []
@@ -220,22 +319,34 @@ export default function permixModule(
 
     config.handlers ||= []
     config.handlers.push({
-      route: options.endpoint,
+      route: endpoint,
       method: 'get',
       handler: runtime('server/handler.mjs'),
     })
 
-    const from = runtime('server/utils.mjs')
-    config.imports ||= {}
-    config.imports.imports ||= []
-    config.imports.imports.push(
-      ...[
-        'definePermixContext',
-        'getPermix',
-        'getPermixContext',
-        'requirePermission',
-      ].map((name) => ({ name, from }))
-    )
+    // The endpoint answers per user: never let a catch-all `isr` / `swr` /
+    // `cache` / `prerender` rule share it through Nitro or a CDN.
+    config.routeRules ||= {}
+    const existing = config.routeRules[endpoint] ?? {}
+    config.routeRules[endpoint] = {
+      ...existing,
+      cache: false,
+      swr: false,
+      isr: false,
+      prerender: false,
+      headers: { ...existing.headers, 'cache-control': 'private, no-store' },
+    }
+
+    // Respect `imports: false`. Without auto-imports, import the utilities
+    // from `permix/nuxt/server`.
+    if (config.imports !== false) {
+      const from = runtime('server/utils.mjs')
+      config.imports ||= {}
+      config.imports.imports ||= []
+      config.imports.imports.push(
+        ...SERVER_UTILS.map((name) => ({ name, from }))
+      )
+    }
   })
 }
 

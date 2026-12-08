@@ -148,6 +148,10 @@
     "./nuxt/define": {
       "types": "./dist/nuxt/define.d.mts",
       "import": "./dist/nuxt/define.mjs"
+    },
+    "./nuxt/server": {
+      "types": "./dist/nuxt/runtime/server/utils.d.mts",
+      "import": "./dist/nuxt/runtime/server/utils.mjs"
     }
   },
   "scripts": {

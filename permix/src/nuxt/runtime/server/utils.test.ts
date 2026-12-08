@@ -8,11 +8,6 @@ const mocks = vi.hoisted(() => ({
   resolveContext: vi.fn(),
 }))
 
-vi.mock('#imports', () => ({
-  createError: (input: { statusCode: number; statusMessage?: string }) =>
-    Object.assign(new Error(input.statusMessage), input),
-}))
-
 vi.mock('#permix/instances', async () => {
   const { definePermix } = await import('../../define')
   return {
@@ -105,7 +100,12 @@ describe('permix/nuxt server utils', () => {
 
     await expect(
       requirePermission(createEvent(null) as any, 'post.create')
-    ).rejects.toMatchObject({ statusCode: 403, statusMessage: 'Forbidden' })
+    ).rejects.toMatchObject({
+      // h3 v1 reads `statusCode`, h3 v2 reads `status`.
+      status: 403,
+      statusCode: 403,
+      statusMessage: 'Forbidden',
+    })
   })
 
   it('rejects an unknown instance', async () => {
@@ -136,5 +136,60 @@ describe('permix/nuxt server utils', () => {
       post: { read: true },
     })
     expect(definition.rules(undefined)).toStrictEqual({ post: { read: true } })
+  })
+
+  it('explains a missing default instance', async () => {
+    const { instances } = await import('#permix/instances')
+    const { default: original } = instances as Record<string, unknown>
+    delete (instances as Record<string, unknown>).default
+    try {
+      await expect(
+        Promise.resolve().then(() => getPermix(createEvent('alice') as any))
+      ).rejects.toThrow('No default instance')
+    } finally {
+      ;(instances as Record<string, unknown>).default = original
+    }
+  })
+})
+
+describe('permix/nuxt server runtime', () => {
+  it('attaches one lazy state per request in the Nitro plugin', async () => {
+    const { default: plugin } = await import('./plugin')
+    let onRequest: (event: any) => void = () => {}
+    plugin({
+      hooks: {
+        hook: (_name: string, fn: (event: any) => void) => {
+          onRequest = fn
+        },
+      },
+    })
+
+    const event = createEvent('alice')
+    onRequest(event)
+    const state = event.context.$permix
+    onRequest(event)
+
+    expect(state).toBeDefined()
+    expect(event.context.$permix).toBe(state)
+    expect(mocks.resolveContext).not.toHaveBeenCalled()
+  })
+
+  it('serves the context with no-store on h3 v1 and v2', async () => {
+    const { default: handler } = await import('./handler')
+    expect(handler.__is_handler__).toBe(true)
+
+    const setHeader = vi.fn()
+    const v1 = { ...createEvent('alice'), node: { res: { setHeader } } }
+    await expect(handler(v1)).resolves.toStrictEqual({
+      context: { userId: 'alice' },
+    })
+    expect(setHeader).toHaveBeenCalledWith('cache-control', 'private, no-store')
+
+    const headers = new Headers()
+    const v2 = { ...createEvent('bob'), res: { headers } }
+    await expect(handler(v2)).resolves.toStrictEqual({
+      context: { userId: 'bob' },
+    })
+    expect(headers.get('cache-control')).toBe('private, no-store')
   })
 })

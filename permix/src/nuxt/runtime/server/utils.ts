@@ -1,4 +1,3 @@
-import { createError } from '#imports'
 import { instances as definitions } from '#permix/instances'
 import resolveContext from '#permix/server'
 
@@ -10,6 +9,7 @@ import type {
   PermixEvent,
   PermixInstanceName,
 } from '../../define'
+import { createHttpError } from './h3'
 
 export interface PermixRequestState {
   context: () => Promise<unknown>
@@ -52,8 +52,11 @@ export function createPermixRequestState(
       if (!instance) {
         const definition = definitions[name]
         if (!definition) {
+          const available = Object.keys(definitions).join(', ') || 'none'
           throw new Error(
-            `[permix] Unknown instance "${name}". Available: ${Object.keys(definitions).join(', ') || 'none'}.`
+            name === 'default'
+              ? `[permix] No default instance. Create \`shared/permix.ts\` or pass an instance name (${available}).`
+              : `[permix] Unknown instance "${name}". Available: ${available}.`
           )
         }
         instance = state.context().then((ctx) => {
@@ -104,6 +107,6 @@ export async function requirePermission(
 ): Promise<void> {
   const permix = await getPermix(event)
   if (!(permix.check as (...args: unknown[]) => boolean)(...args)) {
-    throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
+    throw createHttpError(403, 'Forbidden')
   }
 }

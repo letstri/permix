@@ -6,7 +6,7 @@ icon: RiTriangleLine
 
 `permix/nuxt` is a Nuxt module. You describe rules once in `shared/`, return the request's context from `server/`, and check permissions anywhere: components, pages, route middleware and server routes. Composables, the `PermixCheck` component and server utilities are auto-imported.
 
-It needs no extra dependency and works with Nuxt 3.16+ and Nuxt 4.
+It needs no extra dependency and works with Nuxt 3.16+ and Nuxt 4. The app needs a server (Node, serverless or edge): with `nuxt generate` or static hosting there is no request context, and every check denies.
 
 ## Setup
 
@@ -59,6 +59,8 @@ export default definePermixContext(async (event) => {
   }
 })
 ```
+
+If resolving the context throws (for example, the session store is down), the module logs the error and denies every check for that request: pages still render, and pages protected with `definePageMeta` get a 403.
 
 The same `shared/permix.ts` runs on the server and in the browser. The browser receives the context, not dehydrated booleans, and re-runs the rules with it. Function rules like `post.update` keep working on the client.
 
@@ -167,7 +169,7 @@ const flags = await getPermix(event, 'flags')
 
 ## Login and logout
 
-The context changes when the session does. Call `refreshPermix()` afterwards to reload it and re-render every check:
+The context changes when the session does. Call `refreshPermix()` afterwards to reload it and re-render every check. It also re-checks the current page's `definePageMeta({ permix })` rule, so logging out on a protected page redirects or shows a 403:
 
 ```ts
 await $fetch('/api/login', { method: 'POST', body: credentials })
@@ -176,7 +178,7 @@ await refreshPermix()
 
 ## Cached and prerendered pages
 
-The HTML of `prerender`, `swr`, `isr` and `cache` routes is shared between users, and `ssr: false` pages have no server render. The module never puts permissions into those pages. The server renders them as not ready, and the browser loads the context from `/_permix` after hydration (the response is sent with `Cache-Control: private, no-store`).
+The HTML of `prerender`, `swr`, `isr` and `cache` routes is shared between users, and `ssr: false` pages have no server render. The module keeps the context out of those pages: the server renders every check as not ready, and the browser loads the context from `/_permix` after hydration. The module adds route rules that keep `/_permix` out of Nitro and CDN caches, even under a catch-all rule like `'/**': { isr: 60 }`.
 
 ```ts title="nuxt.config.ts"
 export default defineNuxtConfig({
@@ -187,7 +189,18 @@ export default defineNuxtConfig({
 })
 ```
 
-Use `isReady` there to show a placeholder while permissions load. Change the endpoint with the `permix.endpoint` option:
+Use `isReady` there to show a placeholder while permissions load.
+
+<Callout type="warn">
+  Don't put protected pages behind these rules. Their HTML is rendered once and
+  served to everyone, so the server can't enforce `definePageMeta({permix})`
+  there: the browser runs the check after loading. Some CDNs also render ISR
+  pages with the first visitor's cookies, so data fetched during that render can
+  belong to them. In development, the module warns about page rules on shared
+  routes.
+</Callout>
+
+Change the endpoint with the `permix.endpoint` option:
 
 ```ts title="nuxt.config.ts"
 export default defineNuxtConfig({
@@ -195,6 +208,23 @@ export default defineNuxtConfig({
   permix: { endpoint: '/api/_permix' },
 })
 ```
+
+## Without auto-imports
+
+If you turn off auto-imports, import the app helpers from `#imports` and the server helpers from `permix/nuxt/server`:
+
+```ts title="server/api/posts.post.ts"
+import { defineEventHandler } from 'h3'
+import { requirePermission } from 'permix/nuxt/server'
+
+export default defineEventHandler(async (event) => {
+  await requirePermission(event, 'post.create')
+})
+```
+
+## Layers
+
+Instances in `shared/permix/` and `server/permix.ts` are also picked up from [layers](https://nuxt.com/docs/guide/going-further/layers). When the project and a layer define the same instance, the project's file wins. Adding or removing one of these files in development restarts Nuxt.
 
 ## Example
 

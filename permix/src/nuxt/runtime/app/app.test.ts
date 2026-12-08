@@ -9,6 +9,7 @@ const nuxt = vi.hoisted(() => ({
   event: null as any,
   url: new URL('http://localhost/'),
   routeRules: {} as Record<string, any>,
+  shownError: undefined as unknown,
 }))
 
 vi.mock('#imports', async () => {
@@ -29,6 +30,9 @@ vi.mock('#imports', async () => {
     }),
     getRouteRules: () => nuxt.routeRules,
     navigateTo: (to: string) => ({ redirect: to }),
+    showError: (error: unknown) => {
+      nuxt.shownError = error
+    },
     abortNavigation: (error: unknown) => ({ aborted: error }),
     createError: (input: object) =>
       Object.assign(new Error('Forbidden'), input),
@@ -56,7 +60,8 @@ vi.mock('#permix/instances', async () => {
 })
 
 const { default: plugin } = await import('./plugin')
-const { setupOnServer } = await import('./setup')
+const { resolveEndpointURL, setupOnServer } = await import('./setup')
+const { evaluatePageGuard } = await import('./guard')
 const { default: middleware } = await import('./middleware')
 const { usePermix, refreshPermix } = await import('./composables')
 const { PermixCheck } = await import('./components')
@@ -67,6 +72,8 @@ function createNuxtApp(payload: Record<string, any> = {}) {
   nuxt.app = {
     payload: { serverRendered: true, ...payload },
     isHydrating: false,
+    $router: { currentRoute: { value: { path: '/', meta: {} as any } } },
+    runWithContext: (fn: () => unknown) => fn(),
     hooks: {
       hookOnce: (name: string, fn: () => void) => hooks.set(name, fn),
     },
@@ -80,6 +87,7 @@ describe('permix/nuxt app runtime', () => {
   let fetchMock: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
+    nuxt.shownError = undefined
     nuxt.routeRules = {}
     nuxt.url = new URL('http://localhost/')
     fetchMock = vi.fn(async () => ({
@@ -159,9 +167,35 @@ describe('permix/nuxt app runtime', () => {
 
         expect(app.payload.permix).toBeNull()
         expect(event.context.$permix.context).not.toHaveBeenCalled()
+        expect(state.shared).toBe(true)
         expect(app._permix.visible.value).toBe(false)
       }
     )
+
+    it('fails closed instead of failing the page when the context throws', async () => {
+      const { app } = createNuxtApp()
+      const event = createEvent(null)
+      event.context.$permix.context.mockRejectedValueOnce(new Error('db down'))
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const state = createPermixAppState(async () => null)
+
+      await expect(
+        setupOnServer(app, state, { event, path: '/', prerender: false })
+      ).resolves.toBeUndefined()
+
+      expect(error).toHaveBeenCalledOnce()
+      expect(app.payload.permix).toBeNull()
+      expect(state.shared).toBe(false)
+      // A protected page gets a 403 on the server…
+      await expect(
+        evaluatePageGuard(state, 'post.create', {
+          server: true,
+          dev: false,
+          path: '/',
+        })
+      ).resolves.toMatchObject({ path: 'post.create' })
+      error.mockRestore()
+    })
 
     it('keeps prerendered pages free of permissions', async () => {
       const { app } = createNuxtApp()
@@ -348,5 +382,116 @@ describe('permix/nuxt app runtime', () => {
       const result = await middleware({ meta: { permix: 'post.create' } })
       expect(result.aborted).toMatchObject({ statusCode: 403 })
     })
+  })
+
+  describe('page guard on the server', () => {
+    it('leaves shared pages to the browser and warns in dev', async () => {
+      createNuxtApp()
+      const state = createPermixAppState(async () => null)
+      state.shared = true
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      await expect(
+        evaluatePageGuard(state, 'post.create', {
+          server: true,
+          dev: true,
+          path: '/cached',
+        })
+      ).resolves.toBeUndefined()
+      await evaluatePageGuard(state, 'post.create', {
+        server: true,
+        dev: true,
+        path: '/cached',
+      })
+
+      expect(warn).toHaveBeenCalledOnce()
+      warn.mockRestore()
+    })
+
+    it('enforces rules on per-user server renders', async () => {
+      createNuxtApp()
+      const state = createPermixAppState(async () => null)
+      state.apply({ userId: null, beta: false })
+
+      await expect(
+        evaluatePageGuard(state, 'post.create', {
+          server: true,
+          dev: false,
+          path: '/',
+        })
+      ).resolves.toMatchObject({ path: 'post.create', instance: 'default' })
+    })
+  })
+
+  describe('refreshPermix', () => {
+    it('applies only the latest of concurrent refreshes', async () => {
+      createNuxtApp()
+      const responses: ((value: unknown) => void)[] = []
+      const state = createPermixAppState(
+        () => new Promise((resolve) => responses.push(resolve))
+      )
+
+      const first = state.refresh()
+      const second = state.refresh()
+      responses[1]?.({ userId: 'alice', beta: false })
+      await second
+      responses[0]?.({ userId: null, beta: false })
+      await first
+
+      expect(state.instances.default.check('post.create')).toBe(true)
+    })
+
+    it('re-checks the current page and redirects', async () => {
+      const { app } = createNuxtApp()
+      const state = createPermixAppState(async () => ({
+        userId: null,
+        beta: false,
+      }))
+      app._permix = state
+      state.visible.value = true
+      app.$router.currentRoute.value.meta = {
+        permix: { path: 'post.create', redirect: '/login' },
+      }
+      const navigate = vi.spyOn(app, 'runWithContext')
+
+      await refreshPermix()
+
+      expect(navigate.mock.results[0]?.value).toStrictEqual({
+        redirect: '/login',
+      })
+    })
+
+    it('shows a 403 when the current page is no longer allowed', async () => {
+      const { app } = createNuxtApp()
+      app._permix = createPermixAppState(async () => ({
+        userId: null,
+        beta: false,
+      }))
+      app.$router.currentRoute.value.meta = { permix: 'post.create' }
+
+      await refreshPermix()
+
+      expect(nuxt.shownError).toMatchObject({ statusCode: 403 })
+    })
+
+    it('keeps the page when it is still allowed', async () => {
+      const { app } = createNuxtApp()
+      app._permix = createPermixAppState(async () => ({
+        userId: 'alice',
+        beta: false,
+      }))
+      app.$router.currentRoute.value.meta = { permix: 'post.create' }
+
+      await refreshPermix()
+
+      expect(nuxt.shownError).toBeUndefined()
+    })
+  })
+
+  it('builds the endpoint URL from any baseURL', () => {
+    expect(resolveEndpointURL('/', '/_permix')).toBe('/_permix')
+    expect(resolveEndpointURL('/base/', '/_permix')).toBe('/base/_permix')
+    expect(resolveEndpointURL('/base', '_permix')).toBe('/base/_permix')
+    expect(resolveEndpointURL('./', '/_permix')).toBe('/_permix')
   })
 })

@@ -15,10 +15,20 @@ export interface PermixAppState {
    * permission-less server markup, then flips once the context is loaded.
    */
   visible: ShallowRef<boolean>
-  /** Resolves once the instances are set up with the request context. */
+  /**
+   * The page's HTML is shared between users, so the server renders it without
+   * a context and leaves every check to the browser.
+   */
+  shared: boolean
+  /**
+   * Resolves once loading the context finished, set up or not. Instances that
+   * were never set up deny every check.
+   */
   resolved: Promise<void>
   /** Set up every instance from a context. */
   apply: (context: unknown) => void
+  /** Finish loading without a context: every check denies. */
+  fail: () => void
   /** Re-fetch the context from the server, e.g. after login or logout. */
   refresh: () => Promise<void>
   /** Bumped on every `apply()` so readers re-render. */
@@ -41,10 +51,14 @@ export function createPermixAppState(
   })
 
   const version = shallowRef(0)
+  // Only the latest `refresh()` may apply its context: an older, slower
+  // response must not overwrite a newer one.
+  let latestRefresh = 0
 
   const state: PermixAppState = {
     instances,
     visible: shallowRef(false),
+    shared: false,
     resolved,
     version,
     apply(context) {
@@ -55,12 +69,18 @@ export function createPermixAppState(
       triggerRef(version)
       markResolved()
     },
+    fail() {
+      markResolved()
+    },
     async refresh() {
+      const id = ++latestRefresh
       try {
-        state.apply(await load())
+        const context = await load()
+        if (id === latestRefresh) {
+          state.apply(context)
+        }
       } catch (error) {
-        // Unblock route middleware; unset instances deny every check.
-        markResolved()
+        state.fail()
         throw error
       }
     },
@@ -79,4 +99,18 @@ export function usePermixAppState(): PermixAppState {
     throw new Error('[permix] The permix/nuxt plugin did not run.')
   }
   return state
+}
+
+/** The core instance of a `shared/permix` definition, or a helpful error. */
+export function getInstance(state: PermixAppState, name: string): Permix<any> {
+  const permix = state.instances[name]
+  if (!permix) {
+    const available = Object.keys(state.instances)
+    throw new Error(
+      name === 'default'
+        ? `[permix] No default instance. Create \`shared/permix.ts\` or pass an instance name (${available.join(', ') || 'none found'}).`
+        : `[permix] Unknown instance "${name}". Available: ${available.join(', ') || 'none'}.`
+    )
+  }
+  return permix
 }
