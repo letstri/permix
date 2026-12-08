@@ -9,7 +9,7 @@ export interface PermixContext<T extends Definition> {
   rules: Rules<T> | null
 }
 
-export const Context = createContext<PermixContext<any>>(null!)
+export const Context = createContext<PermixContext<any> | null>(null)
 
 export function usePermixContext() {
   const context = useContext(Context)

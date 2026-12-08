@@ -92,6 +92,10 @@
       "types": "./dist/solid/index.d.mts",
       "import": "./dist/solid/index.mjs"
     },
+    "./solid/v1": {
+      "types": "./dist/solid/v1/index.d.mts",
+      "import": "./dist/solid/v1/index.mjs"
+    },
     "./svelte": {
       "types": "./dist/svelte/index.d.ts",
       "svelte": "./dist/svelte/index.js",
@@ -145,10 +149,12 @@
     "@nestjs/platform-express": "^12.6.3",
     "@nestjs/platform-fastify": "^12.6.3",
     "@nestjs/testing": "^12.6.3",
-    "@solidjs/testing-library": "^0.8.10",
+    "@solidjs/testing-library": "1.0.0-rc.2",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@solidjs/web": "^2.0.5",
     "@sveltejs/package": "^3.0.3",
-    "@sveltejs/vite-plugin-svelte": "^7.3.2",
-    "@tanstack/react-start": "^1.170.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tanstack/react-start": "^1.170.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/svelte": "^5.4.2",
@@ -157,23 +163,26 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/supertest": "^7.2.1",
-    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "^5.1.2",
     "@vue/test-utils": "^2.6.0",
     "better-auth": "^1.7.30",
     "drizzle-orm": "1.0.0-rc.6",
-    "effect": "^4.1.7",
-    "effect-v3": "npm:effect@^3.22.5",
+    "effect": "^4.2.1",
+    "effect-v3": "npm:effect@^3.22.6",
     "fastify": "^5.12.8",
     "happy-dom": "^21.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
+    "solid-js": "^2.0.5",
+    "solid-js-v1": "npm:solid-js@^1.9.20",
+    "solid-testing-library-v1": "npm:@solidjs/testing-library@^0.8.10",
     "supertest": "^7.3.2",
     "svelte": "^5.56.0",
-    "svelte-check": "^4.7.8",
-    "tsdown": "^0.23.7",
+    "svelte-check": "^4.7.9",
+    "tsdown": "^0.23.8",
     "typescript": "^6.0.3",
     "vite-plugin-solid": "^2.11.17",
     "vitest": "^5.1.2",
@@ -184,6 +193,7 @@
     "@nestjs/common": ">=10",
     "@nestjs/core": ">=10",
     "@orpc/server": ">=1",
+    "@solidjs/web": ">=2",
     "@tanstack/react-start": ">=1",
     "@trpc/server": ">=11",
     "drizzle-orm": ">=0.30.0 || >=1.0.0-rc.3",
@@ -209,6 +219,9 @@
       "optional": true
     },
     "@orpc/server": {
+      "optional": true
+    },
+    "@solidjs/web": {
       "optional": true
     },
     "@tanstack/react-start": {
@@ -263,5 +276,5 @@
   "engines": {
     "node": ">=22"
   },
-  "packageManager": "pnpm@12.23.0"
+  "packageManager": "pnpm@12.26.0"
 }

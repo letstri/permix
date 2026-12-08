@@ -58,6 +58,7 @@ describe('permix/nest', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [module],
     }).compile()
+    // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- Nest's documented options object
     app = moduleRef.createNestApplication({ logger: false })
     await app.init()
     return app
@@ -71,6 +72,7 @@ describe('permix/nest', () => {
     }).compile()
     const fastifyApp = moduleRef.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter(),
+      // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- Nest's documented options object
       { logger: false }
     )
     app = fastifyApp

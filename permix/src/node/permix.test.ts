@@ -1,4 +1,6 @@
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { ServerResponse } from 'node:http'
+import { IncomingMessage } from 'node:http'
+import { Socket } from 'node:net'
 
 import { describe, expect, it, vi } from 'vitest'
 
@@ -21,7 +23,7 @@ type PostWithData = ValidateDefinition<{
 }>
 
 function createMockRequest(): IncomingMessage {
-  return {} as IncomingMessage
+  return new IncomingMessage(new Socket())
 }
 
 function createMockResponse(): ServerResponse {

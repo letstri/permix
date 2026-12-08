@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount } from 'solid-js'
+import { createSignal, onSettled } from 'solid-js'
 
 export interface User {
   id: string
@@ -8,7 +8,7 @@ export interface User {
 export function useUser() {
   const [user, setUser] = createSignal<User | null>(null)
 
-  onMount(() => {
+  onSettled(() => {
     // Simulate a network request
     const timeout = setTimeout(() => {
       setUser({
@@ -17,9 +17,9 @@ export function useUser() {
       })
     }, 1000)
 
-    onCleanup(() => {
+    return () => {
       clearTimeout(timeout)
-    })
+    }
   })
 
   return user

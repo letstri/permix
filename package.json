@@ -18,13 +18,13 @@
     "@commitlint/config-conventional": "^21.3.0",
     "husky": "^9.1.7",
     "npm-run-all2": "^9.1.0",
-    "oxfmt": "^0.80.0",
-    "oxlint": "^1.95.0",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
     "taze": "^21.3.0",
-    "turbo": "^2.11.13",
+    "turbo": "^2.11.14",
     "typescript": "^6.0.3",
-    "ultracite": "^8.3.1"
+    "ultracite": "^8.3.2"
   },
-  "packageManager": "pnpm@12.23.0"
+  "packageManager": "pnpm@12.26.0"
 }

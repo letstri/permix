@@ -16,6 +16,8 @@
     "src/react/*.tsx",
     "src/solid/*.ts",
     "src/solid/*.tsx",
+    "src/solid/v1/*.ts",
+    "src/solid/v1/*.tsx",
     "src/next/*.ts",
     "src/next/*.tsx",
     "src/tanstack-start/*.ts",

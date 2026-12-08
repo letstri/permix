@@ -1,4 +1,5 @@
 import { render, waitFor } from '@solidjs/testing-library'
+import { createSignal } from 'solid-js'
 import { describe, expect, it } from 'vitest'
 
 import { createPermix, PermixRuleNotDefinedError } from '../core'
@@ -76,6 +77,34 @@ describe('components', () => {
     ))
 
     expect(container.firstChild).toHaveTextContent('true:false')
+  })
+
+  it('re-hydrates when the state changes', async () => {
+    const permix = createPermix<{
+      post: ['create']
+    }>()
+    const [state, setState] = createSignal({ post: { create: false } })
+
+    const TestComponent = () => {
+      const { check } = usePermix(permix)
+      return <div>{check('post.create').toString()}</div>
+    }
+
+    const { container } = render(() => (
+      <PermixProvider permix={permix}>
+        <PermixHydrate state={state()}>
+          <TestComponent />
+        </PermixHydrate>
+      </PermixProvider>
+    ))
+
+    expect(container.firstChild).toHaveTextContent('false')
+
+    setState({ post: { create: true } })
+
+    await waitFor(() => {
+      expect(container.firstChild).toHaveTextContent('true')
+    })
   })
 
   it('should work with Check component', () => {

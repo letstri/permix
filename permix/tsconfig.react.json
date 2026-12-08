@@ -13,5 +13,5 @@
     "src/tanstack-start/*.ts",
     "src/tanstack-start/*.tsx"
   ],
-  "exclude": ["src/solid/*.ts", "src/solid/*.tsx"]
+  "exclude": ["src/solid/**/*.ts", "src/solid/**/*.tsx"]
 }

@@ -1,8 +1,17 @@
 {
   "references": [
-    { "path": "./tsconfig.base.json" },
-    { "path": "./tsconfig.react.json" },
-    { "path": "./tsconfig.solid.json" }
+    {
+      "path": "./tsconfig.base.json"
+    },
+    {
+      "path": "./tsconfig.react.json"
+    },
+    {
+      "path": "./tsconfig.solid.json"
+    },
+    {
+      "path": "./tsconfig.solid-v1.json"
+    }
   ],
   "files": []
 }
