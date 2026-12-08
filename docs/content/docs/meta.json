@@ -21,6 +21,7 @@
     "integrations/tanstack-start",
     "integrations/react-router",
     "integrations/vue",
+    "integrations/nuxt",
     "integrations/solid",
     "integrations/svelte",
     "integrations/node",

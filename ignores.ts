@@ -1,6 +1,13 @@
 export const ignorePatterns = [
   '**/.source/**',
   '**/.next/**',
+  '**/.nuxt/**',
+  '**/.output/**',
+  '**/.data/**',
+  '**/.netlify/**',
+  '**/.svelte-kit/**',
+  '**/.react-router/**',
+  '**/.tanstack/**',
   '**/.turbo/**',
   '**/.vercel/**',
   '**/.claude/**',
