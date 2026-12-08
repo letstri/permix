@@ -1,11 +1,9 @@
-import { loadPermix } from '@/lib/permix.server'
+import { permix } from '@/lib/permix.server'
 
 export async function POST() {
-  // Route handlers don't render the layout, so load the rules here too. Use
-  // the returned instance: React's `cache()` isn't request-scoped here.
-  const permix = await loadPermix()
-
-  if (!permix.check('post.create')) {
+  // Route handlers don't render the layout; the helper resolves the rules here
+  // on first use.
+  if (!(await permix.check('post.create'))) {
     return Response.json({ error: 'Forbidden' }, { status: 403 })
   }
 

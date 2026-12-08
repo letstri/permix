@@ -131,25 +131,28 @@ Use the adapter’s procedure/middleware helpers so checks run before the handle
 
 ## Next.js (`permix/next`)
 
-Wrap `permix.load(async () => rules)` in one server-only `loadPermix()` and `await` it in **every** layout, page, route handler and server action that checks; check with the instance it returns.
+Pass a rules function to `createPermix` in a server-only file. It runs once per request, the first time anything checks, and the helper's methods become async:
 
 ```ts
-// lib/permix.ts (shared; `load` exists only on the `permix/next` helper)
-import { createPermix } from 'permix/next'
-export const permix = createPermix<PermissionsDefinition>()
-
 // lib/permix.server.ts
-import { permix } from './permix'
-export const loadPermix = () =>
-  permix.load(async () => rulesFor(await getSession()))
+import { createPermix } from 'permix/next'
+export const permix = createPermix<PermissionsDefinition>(async () =>
+  rulesFor(await getSession())
+)
 
-// app/posts/[id]/page.tsx
-const permix = await loadPermix()
-if (!permix.check('post.read', post)) notFound()
+// app/posts/[id]/page.tsx (also route handlers and server actions)
+if (!(await permix.check('post.read', post))) notFound()
+
+// app/layout.tsx
+<Providers state={await permix.dehydrate()}>
+
+// several checks: one await, then sync
+const permissions = await permix.get()
 ```
 
-- Don't `setup()` in the layout and `check()` in a page: layouts and pages render in parallel and the layout doesn't re-render on client navigations → `PermixNotReadyError`.
-- Route handlers and server actions don't render the layout, and React `cache()` isn't request-scoped there, so `permix.check()` on the helper fails; use `(await loadPermix()).check(...)`.
+- `createPermix<D>()` without a rules function keeps the sync API (`setup()` + `check(): boolean`). Then only check in the component that called `setup()`: layouts and pages render in parallel, the layout doesn't re-render on client navigations, and route handlers never render it → `PermixNotReadyError`.
+- In route handlers and server actions React `cache()` isn't request-scoped, so each call reruns the rules function; `await permix.get()` once for several checks.
+- Keep `lib/permix.ts` (definition types) free of server imports so client components can import its types.
 
 ## Templates on the server
 

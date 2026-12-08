@@ -1,5 +1,5 @@
 import type { ValidateDefinition } from 'permix'
-import { createPermix } from 'permix/next'
+import { createTemplate } from 'permix'
 
 export interface Post {
   id: string
@@ -15,12 +15,12 @@ export type PermissionsDefinition = ValidateDefinition<{
   ]
 }>
 
-export const permix = createPermix<PermissionsDefinition>()
-
-export const adminTemplate = permix.template({
+// Shared with client components, so no server-only imports here. The server
+// helper lives in `lib/permix.server.ts`.
+export const adminTemplate = createTemplate<PermissionsDefinition>({
   post: { create: true, read: true, update: true, delete: true },
 })
 
-export const guestTemplate = permix.template({
+export const guestTemplate = createTemplate<PermissionsDefinition>({
   post: { create: false, read: true, update: false, delete: false },
 })

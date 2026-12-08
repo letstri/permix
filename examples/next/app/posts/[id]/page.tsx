@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
-import { loadPermix } from '@/lib/permix.server'
+import { permix } from '@/lib/permix.server'
 import { getPost } from '@/lib/posts'
 
 import { EditButton } from './edit-button'
@@ -12,9 +12,9 @@ export default async function PostPage({
   params: Promise<{ id: string }>
 }) {
   const { id } = await params
-  const [post, permix] = await Promise.all([getPost(id), loadPermix()])
+  const post = await getPost(id)
 
-  if (!post || !permix.check('post.read', post)) {
+  if (!post || !(await permix.check('post.read', post))) {
     notFound()
   }
 
@@ -37,7 +37,7 @@ export default async function PostPage({
         <p className="mt-4 text-sm text-zinc-600 dark:text-zinc-400">
           This page calls{' '}
           <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-xs dark:bg-zinc-800">
-            permix.check(&apos;post.read&apos;, post)
+            await permix.check(&apos;post.read&apos;, post)
           </code>{' '}
           on the server before rendering.
         </p>

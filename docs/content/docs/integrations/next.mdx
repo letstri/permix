@@ -4,15 +4,13 @@ description: Per-request permissions for the Next.js App Router
 icon: RiNextjsLine
 ---
 
-`permix/next` gives the App Router a per-request Permix instance backed by React's [`cache()`](https://react.dev/reference/react/cache). `load()` sets it up once per request, and every layout, page, route handler and server action awaits it before checking. The client hydrates the dehydrated state through [`permix/react`](/docs/integrations/react).
+`permix/next` gives the App Router a per-request Permix instance backed by React's [`cache()`](https://react.dev/reference/react/cache). You give it a function that returns the rules for the current request. It runs once per request, the first time a layout, page, route handler or server action checks, so render order doesn't matter. The client hydrates the dehydrated state through [`permix/react`](/docs/integrations/react).
 
 ## Setup
 
-Create the helper once. It holds no permission state at module scope:
+Define the permissions in a file that client components can import too:
 
 ```ts title="lib/permix.ts"
-import { createPermix } from 'permix/next'
-
 interface Post {
   id: string
   authorId: string
@@ -26,38 +24,35 @@ export type PermissionsDefinition = {
     { name: 'delete'; type: Post },
   ]
 }
-
-export const permix = createPermix<PermissionsDefinition>()
 ```
 
-Wrap `load()` in one server-only function that resolves the session and returns the rules:
+Create the helper in a server-only file and pass it the rules. It holds no permission state at module scope:
 
 ```ts title="lib/permix.server.ts"
+import { createPermix } from 'permix/next'
 import { getSession } from '@/lib/auth'
-import { permix } from '@/lib/permix'
+import type { PermissionsDefinition } from '@/lib/permix'
 
-export function loadPermix() {
-  return permix.load(async () => {
-    const session = await getSession()
+export const permix = createPermix<PermissionsDefinition>(async () => {
+  const session = await getSession()
 
-    return {
-      post: {
-        create: !!session,
-        read: true,
-        // Check the session first: with no session and no post, both ids are
-        // `undefined` and a bare comparison would return `true`.
-        update: (post) => !!session && post?.authorId === session.userId,
-        delete: session?.role === 'admin',
-      },
-    }
-  })
-}
+  return {
+    post: {
+      create: !!session,
+      read: true,
+      // Check the session first: with no session and no post, both ids are
+      // `undefined` and a bare comparison would return `true`.
+      update: (post) => !!session && post?.authorId === session.userId,
+      delete: session?.role === 'admin',
+    },
+  }
+})
 ```
 
-Await it in the root layout and pass the dehydrated state to the client:
+Because the rules load on first use, the helper's methods are async. Pass the dehydrated state to the client from the root layout:
 
 ```tsx title="app/layout.tsx"
-import { loadPermix } from '@/lib/permix.server'
+import { permix } from '@/lib/permix.server'
 import { Providers } from './providers'
 
 export default async function RootLayout({
@@ -65,31 +60,21 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode
 }) {
-  const permix = await loadPermix()
-
   return (
     <html lang="en">
       <body>
-        <Providers state={permix.dehydrate()}>{children}</Providers>
+        <Providers state={await permix.dehydrate()}>{children}</Providers>
       </body>
     </html>
   )
 }
 ```
 
-<Callout type="warn">
-  Don't call `setup()` in the layout and `check()` in a page. Next.js renders
-  layouts and pages in parallel, and on client-side navigations it doesn't
-  render the layout again, so the page can check before the rules exist and
-  throw `PermixNotReadyError`. `load()` runs the callback once per request,
-  whichever component awaits it first.
-</Callout>
-
 ## Check on the server
 
 ```tsx title="app/posts/[id]/page.tsx"
 import { notFound } from 'next/navigation'
-import { loadPermix } from '@/lib/permix.server'
+import { permix } from '@/lib/permix.server'
 import { getPost } from '@/lib/posts'
 
 export default async function PostPage({
@@ -97,12 +82,9 @@ export default async function PostPage({
 }: {
   params: Promise<{ id: string }>
 }) {
-  const [post, permix] = await Promise.all([
-    getPost((await params).id),
-    loadPermix(),
-  ])
+  const post = await getPost((await params).id)
 
-  if (!permix.check('post.read', post)) {
+  if (!(await permix.check('post.read', post))) {
     notFound()
   }
 
@@ -110,15 +92,22 @@ export default async function PostPage({
 }
 ```
 
-Route handlers and server actions don't render the layout, so they load the rules too:
+For several checks, `await` the request's instance once and check synchronously:
+
+```tsx
+const permissions = await permix.get()
+
+permissions.check('post.update', post)
+permissions.check('post.delete', post)
+```
+
+Route handlers and server actions don't render the layout. The helper loads the rules there too:
 
 ```ts title="app/api/posts/route.ts"
-import { loadPermix } from '@/lib/permix.server'
+import { permix } from '@/lib/permix.server'
 
 export async function POST() {
-  const permix = await loadPermix()
-
-  if (!permix.check('post.create')) {
+  if (!(await permix.check('post.create'))) {
     return Response.json({ error: 'Forbidden' }, { status: 403 })
   }
 
@@ -126,7 +115,19 @@ export async function POST() {
 }
 ```
 
-Outside a render, React's `cache()` isn't scoped to the request, so each `load()` call there runs the callback and returns a new instance. Check with the instance `load()` returns, not with `permix.check()` on the helper. Never store an instance or its rules in a module-level variable: that breaks per-request isolation.
+Outside a render, React's `cache()` isn't scoped to the request, so each call in a route handler or server action runs the rules function again. Use `await permix.get()` once when you check more than once there. Never store an instance or its rules in a module-level variable: that breaks per-request isolation.
+
+### Without a rules function
+
+`createPermix<D>()` without arguments keeps the synchronous API: you call `permix.setup(rules)` and `permix.check()` returns a `boolean`.
+
+<Callout type="warn">
+  Only check in the component that called `setup()`, or in a function it calls.
+  Next.js renders layouts and pages in parallel and doesn't render the layout
+  again on client-side navigations, so a page can check before a layout's
+  `setup()` runs and throw `PermixNotReadyError`. Route handlers never render
+  the layout. Pass a rules function to avoid this.
+</Callout>
 
 ## Client provider
 
@@ -202,21 +203,23 @@ For the [`Check` component](/docs/integrations/react#check-component), call `cre
 
 ## Hooks
 
-Register hooks on the helper in `lib/permix.ts`; they fire for every request's instance (`setup` and `ready` once per request, `check` on every check), and `hookOnce` fires for the first request only. See the [Events guide](/docs/guide/events).
+Register hooks on the helper in `lib/permix.server.ts`; they fire for every request's instance (`setup` and `ready` once per request, `check` on every check), and `hookOnce` fires for the first request only. See the [Events guide](/docs/guide/events).
 
 ## API
 
+`createPermix<D>(rules)` takes a function that returns the current request's rules and returns:
+
 | Method | Description |
 | --- | --- |
-| `load(rules \| () => rules)` | Set up the current request's instance once and return it. Await it in every layout, page, route handler and server action that checks. |
-| `setup(rules)` | Set the rules for the current request directly. Only safe when the same component checks afterwards. |
-| `check(...args)` | Check against the current request's rules, after `load()` in the same render. |
-| `get()` | The request's core [`Permix`](/docs/guide/instance) instance. |
-| `getRules()` | The request's rules, or `null`. |
-| `dehydrate()` | Serialize the request's rules for `PermixHydrate`. |
+| `check(...args)` | `Promise<boolean>`. Check against the current request's rules, loading them first. |
+| `get()` | `Promise` of the request's ready core [`Permix`](/docs/guide/instance) instance, for several synchronous checks. |
+| `getRules()` | `Promise` of the request's rules. |
+| `dehydrate()` | `Promise` of the request's rules serialized for `PermixHydrate`. |
 | `template(rules)` | Create a reusable rule set; see [Templates](/docs/guide/template). |
 | `hook(name, fn)` | Listen to `setup`, `ready` or `check` on every request. Returns an unsubscribe function. |
 | `hookOnce(name, fn)` | Like `hook`, but only for the first request that emits the event. |
+
+`createPermix<D>()` without a rules function returns the synchronous helper: `setup(rules)`, and `check`, `get`, `getRules` and `dehydrate` without `Promise`.
 
 For other React SSR frameworks, use [`permix/tanstack-start`](/docs/integrations/tanstack-start) or create a core instance per request as shown in the [Hydration guide](/docs/guide/hydration).
 

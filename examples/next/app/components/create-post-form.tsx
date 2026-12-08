@@ -24,7 +24,7 @@ export function CreatePostForm({ canCreate }: { canCreate: boolean }) {
       <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
         POST /api/posts calls{' '}
         <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-xs dark:bg-zinc-800">
-          permix.check(&apos;post.create&apos;)
+          await permix.check(&apos;post.create&apos;)
         </code>{' '}
         on the server. Server says create is{' '}
         <strong>{canCreate ? 'allowed' : 'denied'}</strong> for this request.

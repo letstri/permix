@@ -1,7 +1,7 @@
 import Link from 'next/link'
 
 import { getDemoRole, getSession } from '@/lib/auth'
-import { loadPermix } from '@/lib/permix.server'
+import { permix } from '@/lib/permix.server'
 import { getPosts } from '@/lib/posts'
 
 import { CreatePostForm } from './components/create-post-form'
@@ -10,11 +10,12 @@ import { RoleSwitcher } from './components/role-switcher'
 import { EditButton } from './posts/[id]/edit-button'
 
 export default async function Home() {
-  const [session, role, posts, permix] = await Promise.all([
+  const [session, role, posts, permissions] = await Promise.all([
     getSession(),
     getDemoRole(),
     getPosts(),
-    loadPermix(),
+    // One `await` for several synchronous checks below.
+    permix.get(),
   ])
 
   return (
@@ -56,11 +57,11 @@ export default async function Home() {
         <div className="mt-4 flex flex-wrap gap-2">
           <PermissionBadge
             label="post.create"
-            allowed={permix.check('post.create')}
+            allowed={permissions.check('post.create')}
           />
           <PermissionBadge
             label="post.read (any post)"
-            allowed={permix.check('post.read', posts[0])}
+            allowed={permissions.check('post.read', posts[0])}
           />
         </div>
       </section>
@@ -81,11 +82,11 @@ export default async function Home() {
                 <div className="flex flex-wrap gap-2">
                   <PermissionBadge
                     label="server: post.update"
-                    allowed={permix.check('post.update', post)}
+                    allowed={permissions.check('post.update', post)}
                   />
                   <PermissionBadge
                     label="server: post.delete"
-                    allowed={permix.check('post.delete', post)}
+                    allowed={permissions.check('post.delete', post)}
                   />
                 </div>
               </div>
@@ -103,7 +104,7 @@ export default async function Home() {
         ))}
       </section>
 
-      <CreatePostForm canCreate={permix.check('post.create')} />
+      <CreatePostForm canCreate={permissions.check('post.create')} />
     </main>
   )
 }
