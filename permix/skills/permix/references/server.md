@@ -129,6 +129,23 @@ Effect and Drizzle are optional peer dependencies; follow https://permix.letstri
 
 Use the adapter’s procedure/middleware helpers so checks run before the handler body. See integration docs for middleware names.
 
+## Next.js (`permix/next`)
+
+Wrap `permix.load(async () => rules)` in one server-only `loadPermix()` and `await` it in **every** layout, page, route handler and server action that checks; check with the instance it returns.
+
+```ts
+// lib/permix.server.ts
+export const loadPermix = () =>
+  permix.load(async () => rulesFor(await getSession()))
+
+// app/posts/[id]/page.tsx
+const permix = await loadPermix()
+if (!permix.check('post.read', post)) notFound()
+```
+
+- Don't `setup()` in the layout and `check()` in a page: layouts and pages render in parallel and the layout doesn't re-render on client navigations → `PermixNotReadyError`.
+- Route handlers and server actions don't render the layout, and React `cache()` isn't request-scoped there, so `permix.check()` on the helper fails; use `(await loadPermix()).check(...)`.
+
 ## Templates on the server
 
 ```ts

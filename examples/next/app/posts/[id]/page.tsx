@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
-import { permix } from '@/lib/permix'
+import { loadPermix } from '@/lib/permix.server'
 import { getPost } from '@/lib/posts'
 
 import { EditButton } from './edit-button'
@@ -12,7 +12,7 @@ export default async function PostPage({
   params: Promise<{ id: string }>
 }) {
   const { id } = await params
-  const post = await getPost(id)
+  const [post, permix] = await Promise.all([getPost(id), loadPermix()])
 
   if (!post || !permix.check('post.read', post)) {
     notFound()

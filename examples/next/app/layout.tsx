@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
 
 import { getSession } from '@/lib/auth'
-import { adminTemplate, guestTemplate, permix } from '@/lib/permix'
+import { loadPermix } from '@/lib/permix.server'
 
 import { Providers } from './providers'
 
@@ -28,24 +28,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
-  const session = await getSession()
-
-  if (session) {
-    permix.setup(
-      session.role === 'admin'
-        ? adminTemplate()
-        : {
-            post: {
-              create: true,
-              read: true,
-              update: (post) => post?.authorId === session.userId,
-              delete: false,
-            },
-          }
-    )
-  } else {
-    permix.setup(guestTemplate())
-  }
+  const [session, permix] = await Promise.all([getSession(), loadPermix()])
 
   return (
     <html

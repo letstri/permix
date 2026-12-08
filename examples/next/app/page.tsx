@@ -1,7 +1,7 @@
 import Link from 'next/link'
 
 import { getDemoRole, getSession } from '@/lib/auth'
-import { permix } from '@/lib/permix'
+import { loadPermix } from '@/lib/permix.server'
 import { getPosts } from '@/lib/posts'
 
 import { CreatePostForm } from './components/create-post-form'
@@ -10,10 +10,11 @@ import { RoleSwitcher } from './components/role-switcher'
 import { EditButton } from './posts/[id]/edit-button'
 
 export default async function Home() {
-  const [session, role, posts] = await Promise.all([
+  const [session, role, posts, permix] = await Promise.all([
     getSession(),
     getDemoRole(),
     getPosts(),
+    loadPermix(),
   ])
 
   return (
