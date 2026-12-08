@@ -120,10 +120,78 @@ permix.hook('check', ({ path, data }) => {
 | Elysia | `permix/elysia` |
 | Effect | `permix/effect` (v4; `permix/effect/v3` for Effect v3) — see integration docs |
 | Drizzle ORM | `permix/drizzle` (and `permix/drizzle/legacy`) — see integration docs |
+| Better Auth roles | `permix/better-auth` (`createRoleRules`) — not middleware; use with any adapter above |
 
 Use the same `D` schema shape as the client instance.
 
 Effect and Drizzle are optional peer dependencies; follow https://permix.letstri.dev/docs/integrations/effect and https://permix.letstri.dev/docs/integrations/drizzle rather than inventing middleware patterns.
+
+## Better Auth
+
+Better Auth authenticates; Permix authorizes. There is no Better Auth plugin: resolve the session inside the adapter's `setupMiddleware` callback, so each request gets its own rules.
+
+```ts
+// lib/permix.ts — shared by server and client. A structural Session fits both
+// `auth.$Infer.Session` and the client's `useSession()` type.
+type Session = { user: { id: string; role?: string | null } } | null
+export const rulesFor = (session: Session): Rules<D> => ({
+  post: {
+    create: !!session,
+    update: (post) => !!session && post?.authorId === session.user.id, // guard: undefined === undefined
+    delete: !!session?.user.role?.split(',').includes('admin'), // roles are comma-separated
+  },
+})
+
+// server (Hono)
+app.use(
+  permix.setupMiddleware(async ({ c }) =>
+    rulesFor(await auth.api.getSession({ headers: c.req.raw.headers }))
+  )
+)
+```
+
+For roles from Better Auth's `admin` / `organization` plugins (`createAccessControl`), pass the same `ac` and roles to `createRoleRules`:
+
+```ts
+import type { AccessControlDefinition } from 'permix/better-auth'
+import { createRoleRules } from 'permix/better-auth'
+
+type D = AccessControlDefinition<typeof statement> // one entity per statement resource
+const roleRules = createRoleRules(ac, { owner, admin, member })
+
+app.use(
+  permix.setupMiddleware(async ({ c }) => {
+    // getActiveMember THROWS (APIError) when signed out, without an active
+    // organization or when not a member — catch it, or every guest request fails.
+    const activeMember = await auth.api
+      .getActiveMember({ headers: c.req.raw.headers })
+      .catch((error) => {
+        if (error instanceof APIError) return null // from 'better-auth/api'
+        throw error
+      })
+    return roleRules(activeMember?.role)
+  })
+)
+
+// admin plugin: users without a role get admin({ defaultRole }) ?? 'user'
+const adminRoleRules = createRoleRules(
+  defaultAc,
+  { admin: adminAc, user: userAc },
+  { defaultRole: 'user' }
+)
+adminRoleRules(session?.user.role)
+```
+
+- `roleRules(role)` returns booleans for every statement action; an action is allowed when **any** role allows it.
+- Comma-separated roles (`'admin, member'`, trimmed like the organization plugin) and arrays work; unknown roles, `null`, `undefined` and roles without a `statements` object deny everything and never throw. Empty values use `defaultRole` when set.
+- `admin({ adminUserIds })` users bypass roles in Better Auth; `createRoleRules` doesn't know about them — handle them in your own rules.
+- `listOrgRoles` (dynamic roles) throws like `getActiveMember`: load the member first and return `roleRules(null)` when there is none.
+- Spread the result and override actions to add data-aware rules (`MergePermix` for the definition).
+- On the client, run the same `rulesFor(session)` from `authClient.useSession()` (or `roleRules(member?.role)` from `authClient.useActiveMember()`) and `setup()` after `PermixHydrate`. Skip `setup()` while `isPending`, or it denies everything until the data loads.
+- For SPAs whose rules need server-only data, `customSession` can return `permissions: permix.dehydrate()`. Booleans only, recomputed on every session fetch, and stale until the session refetches.
+- Never `setup()` a module-level instance on the server.
+
+Docs: https://permix.letstri.dev/docs/integrations/better-auth
 
 ## tRPC / oRPC
 
