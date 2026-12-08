@@ -114,6 +114,34 @@ describe('permix/nuxt server utils', () => {
     })
   })
 
+  it('marks the 403 as an expected h3 error so it is not logged as a crash', async () => {
+    const error = await requirePermission(
+      createEvent(null) as any,
+      'post.create'
+    ).catch((error: unknown) => error)
+
+    // h3 v1 checks the constructor flag, h3 v2 the name.
+    expect((error as any).constructor.__h3_error__).toBe(true)
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).name).toBe('HTTPError')
+    expect((error as any).unhandled).toBe(false)
+    expect((error as any).toJSON()).toMatchObject({ status: 403 })
+  })
+
+  it('denies with a 403 when the rules throw for the context', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mocks.resolveContext.mockImplementation(async () => undefined)
+
+    await expect(
+      requirePermission(createEvent('alice') as any, 'post.create')
+    ).rejects.toMatchObject({ status: 403 })
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining('Running the "default" rules'),
+      expect.any(TypeError)
+    )
+    error.mockRestore()
+  })
+
   it('rejects an unknown instance', async () => {
     await expect(
       Promise.resolve().then(() =>

@@ -63,7 +63,8 @@ export async function evaluatePageGuard(
     return undefined
   }
 
-  await state.resolved
+  // Wait for an in-flight refresh too: its context replaces the current one.
+  await state.settled()
 
   const rule = normalizePageRule(value)
   return isPageAllowed(state, rule) ? undefined : rule

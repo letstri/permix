@@ -1,4 +1,5 @@
 import { glob, readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
 
 import { defineConfig } from 'tsdown'
 
@@ -47,7 +48,9 @@ export default defineConfig({
     // Chunks of the Nuxt runtime import `#imports`, so they must stay inside
     // `dist/nuxt/runtime`, the directory the module asks Nuxt to transpile.
     chunkFileNames: (chunk) =>
-      chunk.moduleIds.some((id) => id.includes('/src/nuxt/runtime/'))
+      chunk.moduleIds.some((id) =>
+        id.replaceAll('\\', '/').includes('/src/nuxt/runtime/')
+      )
         ? 'nuxt/runtime/_chunks/[name]-[hash].mjs'
         : '[name]-[hash].mjs',
     paths: (id) =>
@@ -66,13 +69,15 @@ export default defineConfig({
       // Nuxt writes auto-import types as extensionless paths, which
       // TypeScript resolves to `.d.ts` but never to `.d.mts`.
       for await (const dts of glob('./dist/nuxt/runtime/**/*.d.mts')) {
-        const name = dts
-          .split('/')
-          .pop()!
-          .replace(/\.d\.mts$/, '')
+        const name = path.basename(dts, '.d.mts')
+        const source = await readFile(dts, 'utf-8')
+        // `export *` skips the default export (plugin, middleware, handler).
+        const hasDefault = /\bexport default\b|\bas default\b/.test(source)
         await writeFile(
           dts.replace(/\.d\.mts$/, '.d.ts'),
-          `export * from './${name}.mjs'\n`
+          `export * from './${name}.mjs'\n${
+            hasDefault ? `export { default } from './${name}.mjs'\n` : ''
+          }`
         )
       }
     },

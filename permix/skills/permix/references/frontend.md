@@ -134,9 +134,9 @@ export default definePermixContext(async (event) => {
 })
 ```
 
-Auto-imports: `usePermix(name?)` (`check` returns `false` until ready, never throws), `refreshPermix()` (call after login/logout; re-checks the current page rule), `<PermixCheck path :data reverse instance>`, `definePageMeta({ permix: 'post.create' | { path, instance?, redirect? } })`; on the server `requirePermission(event, path, data?)` (403), `getPermix(event, name?)`, `getPermixContext(event)`.
+Auto-imports: `usePermix(name?)` (`check` returns `false` until ready, never throws), `refreshPermix()` (call after login/logout; re-checks the current page rule; on a load error denies every check and rethrows), `<PermixCheck path :data reverse instance>`, `definePageMeta({ permix: 'post.create' | { path, instance?, redirect? } })`; on the server `requirePermission(event, path, data?)` (403), `getPermix(event, name?)`, `getPermixContext(event)`.
 
-Extra instances: one file per instance in `shared/permix/<name>.ts` (`index.ts` = default), all fed the same context.
+Extra instances: one file per instance in `shared/permix/<name>.ts` (`index.ts` = default), all fed the same context. `_`-prefixed, `*.test.*`, `*.spec.*` and `*.d.ts` files are skipped.
 
 Pitfalls:
 

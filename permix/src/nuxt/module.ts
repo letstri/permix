@@ -23,8 +23,10 @@ interface LayerLike {
 /** The subset of the Nuxt instance the module touches. Kept structural so the
  * package needs no `@nuxt/kit` / `@nuxt/schema` dependency. */
 interface NuxtLike {
+  _version?: string
   options: {
     rootDir: string
+    srcDir?: string
     buildDir: string
     serverDir: string
     dir?: { shared?: string }
@@ -40,6 +42,31 @@ interface NuxtLike {
 }
 
 const EXTENSIONS = ['.ts', '.mts', '.js', '.mjs']
+
+const MIN_NUXT = [3, 16] as const
+
+/**
+ * Files in `shared/permix/` that are not instances: declarations, tests, and
+ * `_`-prefixed helpers.
+ */
+export function isInstanceFile(file: string): boolean {
+  const ext = path.extname(file)
+  return (
+    EXTENSIONS.includes(ext) &&
+    !file.startsWith('_') &&
+    !/\.d\.[cm]?ts$/.test(file) &&
+    !/\.(test|spec)\.[cm]?[jt]s$/.test(file)
+  )
+}
+
+/** `3.16.0`, `4.0.0-alpha.1`, `3.16.0-29123.abc` → whether it is at least the minimum. */
+export function isSupportedNuxt(version: string): boolean {
+  const [major = 0, minor = 0] = version
+    .replace(/^v/, '')
+    .split('.')
+    .map((part) => Math.trunc(Number(part)) || 0)
+  return major > MIN_NUXT[0] || (major === MIN_NUXT[0] && minor >= MIN_NUXT[1])
+}
 
 const SERVER_UTILS = [
   'definePermixContext',
@@ -63,6 +90,14 @@ export default function permixModule(
   nuxt: NuxtLike
 ) {
   const { basename, dirname, extname, join, relative, resolve } = path
+
+  // `defineNuxtModule` would check `compatibility`; this module is a plain
+  // function to avoid depending on `@nuxt/kit`.
+  if (nuxt._version && !isSupportedNuxt(nuxt._version)) {
+    throw new Error(
+      `[permix] permix/nuxt requires Nuxt >=${MIN_NUXT.join('.')}.0, found ${nuxt._version}.`
+    )
+  }
   const options = {
     endpoint: '/_permix',
     ...nuxt.options.permix,
@@ -103,7 +138,7 @@ export default function permixModule(
     const dir = join(sharedDir, 'permix')
     if (existsSync(dir)) {
       for (const file of readdirSync(dir)) {
-        if (!EXTENSIONS.includes(extname(file)) || file.endsWith('.d.ts')) {
+        if (!isInstanceFile(file)) {
           continue
         }
         const base = basename(file, extname(file))
@@ -140,6 +175,12 @@ export default function permixModule(
     .map((dir) => findFile(join(dir, 'permix')))
     .find(Boolean)
 
+  if (instances.size > 0 && !serverContextFile) {
+    console.warn(
+      '[permix] No `server/permix.ts` found, so every `shared/permix` rule runs with an `undefined` context. Create it with `export default definePermixContext((event) => ({ ... }))`.'
+    )
+  }
+
   nuxt.options.runtimeConfig.public.permix = { endpoint }
 
   // Adding or removing an instance or the context file changes generated
@@ -152,7 +193,8 @@ export default function permixModule(
     if (event !== 'add' && event !== 'unlink') {
       return
     }
-    const absolute = resolve(nuxt.options.rootDir, file)
+    // Nuxt 3 emits paths relative to `srcDir`, Nuxt 4 absolute ones.
+    const absolute = resolve(nuxt.options.srcDir ?? nuxt.options.rootDir, file)
     if (
       watchedFiles.has(absolute.replace(/\.[cm]?[jt]s$/, '')) ||
       watchedDirs.some((dir) => absolute.startsWith(dir))
@@ -176,6 +218,13 @@ export default function permixModule(
         `export const instances = {`,
         ...entries.map(([name], i) => `  ${JSON.stringify(name)}: i${i},`),
         `}`,
+        // A clear error instead of `reading 'rules'` deep in the runtime.
+        ...entries.map(
+          ([name, file], i) =>
+            `if (typeof i${i}?.rules !== 'function') throw new Error(${JSON.stringify(
+              `[permix] ${relative(nuxt.options.rootDir, file)} must \`export default definePermix(...)\` (the "${name}" instance). Prefix helper files in shared/permix/ with \`_\`.`
+            )})`
+        ),
       ].join('\n')
     },
   })

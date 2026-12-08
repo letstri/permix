@@ -1,7 +1,7 @@
 /** @vitest-environment node */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createSSRApp, defineComponent, h } from 'vue'
+import { createSSRApp, defineComponent, h, reactive } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
 const nuxt = vi.hoisted(() => ({
@@ -122,6 +122,44 @@ describe('permix/nuxt app runtime', () => {
       await expect(state.resolved).resolves.toBeUndefined()
       expect(state.instances.default.isReady()).toBe(false)
     })
+
+    it('denies every check when a refresh fails after a context was applied', async () => {
+      let fail = false
+      const state = createPermixAppState(async () => {
+        if (fail) {
+          throw new Error('offline')
+        }
+        return { userId: 'alice', beta: true }
+      })
+
+      await state.refresh()
+      expect(state.instances.default.check('post.create')).toBe(true)
+
+      fail = true
+      await expect(state.refresh()).rejects.toThrow('offline')
+
+      expect(state.instances.default.check('post.create')).toBe(false)
+      expect(
+        (state.instances.default.check as (...args: unknown[]) => boolean)(
+          'post.update',
+          { authorId: 'alice' }
+        )
+      ).toBe(false)
+      expect(state.instances.flags.check('beta.enabled')).toBe(false)
+      expect(state.version.value).toBe(2)
+    })
+
+    it('keeps the instances untouched when the rules throw', () => {
+      const state = createPermixAppState(async () => null)
+      state.apply({ userId: 'alice', beta: true })
+
+      expect(() => {
+        state.apply(undefined)
+      }).toThrow(TypeError)
+
+      expect(state.instances.default.check('post.create')).toBe(true)
+      expect(state.instances.flags.check('beta.enabled')).toBe(true)
+    })
   })
 
   describe('permix/nuxt plugin on the server', () => {
@@ -194,6 +232,23 @@ describe('permix/nuxt app runtime', () => {
           path: '/',
         })
       ).resolves.toMatchObject({ path: 'post.create' })
+      error.mockRestore()
+    })
+
+    it('fails closed when the rules throw for the context', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { app } = createNuxtApp()
+      const state = createPermixAppState(async () => null)
+
+      await setupOnServer(app, state, {
+        event: createEvent(undefined),
+        path: '/',
+        prerender: false,
+      })
+
+      expect(app.payload.permix).toBeNull()
+      expect(state.instances.default.isReady()).toBe(false)
+      await expect(state.resolved).resolves.toBeUndefined()
       error.mockRestore()
     })
 
@@ -330,6 +385,30 @@ describe('permix/nuxt app runtime', () => {
       )
 
       expect(html).toBe('<!--[-->sign in to post<!--]-->')
+    })
+  })
+
+  describe('PermixCheck', () => {
+    it('follows changes of the `instance` prop', () => {
+      createNuxtApp()
+      const state = createPermixAppState(async () => null)
+      nuxt.app._permix = state
+      state.apply({ userId: null, beta: true })
+      state.visible.value = true
+
+      const props = reactive({
+        path: 'beta.enabled',
+        data: undefined,
+        instance: 'default',
+        reverse: false,
+      })
+      const render = (PermixCheck as any).setup(props, {
+        slots: { default: () => 'on', otherwise: () => 'off' },
+      })
+
+      expect(() => render()).toThrow()
+      props.instance = 'flags'
+      expect(render()).toBe('on')
     })
   })
 
@@ -472,6 +551,69 @@ describe('permix/nuxt app runtime', () => {
       await refreshPermix()
 
       expect(nuxt.shownError).toMatchObject({ statusCode: 403 })
+    })
+
+    it('denies and re-checks the page when the refresh fails', async () => {
+      const { app } = createNuxtApp()
+      let fail = false
+      const state = createPermixAppState(async () => {
+        if (fail) {
+          throw new Error('offline')
+        }
+        return { userId: 'alice', beta: false }
+      })
+      app._permix = state
+      state.visible.value = true
+      await state.refresh()
+      app.$router.currentRoute.value.meta = { permix: 'post.create' }
+
+      fail = true
+      await expect(refreshPermix()).rejects.toThrow('offline')
+
+      expect(nuxt.shownError).toMatchObject({ statusCode: 403 })
+    })
+
+    it('re-checks the page against the latest of overlapping refreshes', async () => {
+      const { app } = createNuxtApp()
+      const responses: ((value: unknown) => void)[] = []
+      const state = createPermixAppState(
+        () => new Promise((resolve) => responses.push(resolve))
+      )
+      app._permix = state
+      state.visible.value = true
+      app.$router.currentRoute.value.meta = { permix: 'post.create' }
+
+      const first = refreshPermix()
+      const second = state.refresh()
+      responses[0]?.({ userId: 'alice', beta: false })
+      await flush()
+
+      // The first response is stale: nothing is decided yet.
+      expect(nuxt.shownError).toBeUndefined()
+
+      responses[1]?.({ userId: null, beta: false })
+      await Promise.all([first, second])
+
+      expect(nuxt.shownError).toMatchObject({ statusCode: 403 })
+    })
+
+    it('makes the route middleware wait for an in-flight refresh', async () => {
+      createNuxtApp()
+      const responses: ((value: unknown) => void)[] = []
+      const state = createPermixAppState(
+        () => new Promise((resolve) => responses.push(resolve))
+      )
+      nuxt.app._permix = state
+      state.visible.value = true
+      state.apply({ userId: 'alice', beta: false })
+
+      void state.refresh()
+      const result = middleware({ path: '/', meta: { permix: 'post.create' } })
+      responses[0]?.({ userId: null, beta: false })
+
+      await expect(result).resolves.toMatchObject({
+        aborted: { statusCode: 403 },
+      })
     })
 
     it('keeps the page when it is still allowed', async () => {

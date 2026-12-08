@@ -8,9 +8,10 @@ import {
   useNuxtApp,
 } from '#imports'
 
-import type { Permix } from '../../../core'
+import type { Definition, Permix } from '../../../core'
 import type { PermixDefinitionOf, PermixInstanceName } from '../../define'
 import { isPageAllowed, normalizePageRule } from './guard'
+import type { PermixAppState } from './state'
 import { getInstance, usePermixAppState } from './state'
 
 export interface UsePermixReturn<N extends PermixInstanceName> {
@@ -22,6 +23,22 @@ export interface UsePermixReturn<N extends PermixInstanceName> {
   isReady: ComputedRef<boolean>
   /** The core instance for this Nuxt app (per request during SSR). */
   permix: Permix<PermixDefinitionOf<N>>
+}
+
+/**
+ * A check that re-renders on load and refresh, and denies until the context
+ * is visible.
+ */
+export function checkReactive(
+  state: PermixAppState,
+  permix: Permix<Definition>,
+  args: unknown[]
+): boolean {
+  // Reading `version` re-renders templates on load and on refresh.
+  if (state.version.value === 0 || !state.visible.value || !permix.isReady()) {
+    return false
+  }
+  return (permix.check as (...args: unknown[]) => boolean)(...args)
 }
 
 /**
@@ -41,17 +58,10 @@ export function usePermix<N extends PermixInstanceName = 'default'>(
 
   const isReady = computed(() => state.visible.value)
 
-  const check = ((...args: unknown[]) => {
-    // Reading `version` re-renders templates on load and on refresh.
-    if (
-      state.version.value === 0 ||
-      !state.visible.value ||
-      !permix.isReady()
-    ) {
-      return false
-    }
-    return (permix.check as (...args: unknown[]) => boolean)(...args)
-  }) as unknown as Permix<PermixDefinitionOf<N>>['check']
+  const check = ((...args: unknown[]) =>
+    checkReactive(state, permix, args)) as unknown as Permix<
+    PermixDefinitionOf<N>
+  >['check']
 
   // Through `unknown`: relating two `Permix<…>` types makes TypeScript expand
   // their `check` argument unions.
@@ -64,7 +74,8 @@ export function usePermix<N extends PermixInstanceName = 'default'>(
 
 /**
  * Re-fetch the permission context, e.g. after login or logout, then re-check
- * the current page's `definePageMeta({ permix })` rule.
+ * the current page's `definePageMeta({ permix })` rule. When loading fails,
+ * every check denies, the page is still re-checked, and the error is rethrown.
  *
  * Does nothing during SSR: the server context belongs to the request.
  */
@@ -76,21 +87,31 @@ export async function refreshPermix(): Promise<void> {
   const nuxtApp = useNuxtApp()
   const state = usePermixAppState()
 
-  await state.refresh()
+  let failure: { error: unknown } | undefined
+  try {
+    await state.refresh()
+  } catch (error) {
+    failure = { error }
+  }
+
+  // Another refresh may have started meanwhile: check its context.
+  await state.settled()
 
   const value = nuxtApp.$router?.currentRoute.value.meta?.permix
-  if (!value) {
-    return
+  if (value) {
+    const rule = normalizePageRule(value)
+    if (!isPageAllowed(state, rule)) {
+      await nuxtApp.runWithContext(() =>
+        rule.redirect
+          ? navigateTo(rule.redirect)
+          : showError(
+              createError({ statusCode: 403, statusMessage: 'Forbidden' })
+            )
+      )
+    }
   }
 
-  const rule = normalizePageRule(value)
-  if (isPageAllowed(state, rule)) {
-    return
+  if (failure) {
+    throw failure.error
   }
-
-  await nuxtApp.runWithContext(() =>
-    rule.redirect
-      ? navigateTo(rule.redirect)
-      : showError(createError({ statusCode: 403, statusMessage: 'Forbidden' }))
-  )
 }

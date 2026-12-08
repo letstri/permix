@@ -58,11 +58,12 @@ export async function setupOnServer(
   let context: unknown
   try {
     context = await event.context.$permix.context()
+    state.apply(context)
   } catch (error) {
     // Fail closed instead of failing every page: checks deny, protected pages
     // get a 403, and the browser retries through the endpoint.
     console.error(
-      '[permix] Resolving the context (server/permix.ts) failed, denying every check.',
+      '[permix] Resolving the context (server/permix.ts) or running the `shared/permix` rules with it failed, denying every check.',
       error
     )
     state.fail()
@@ -70,7 +71,6 @@ export async function setupOnServer(
     return
   }
 
-  state.apply(context)
   state.visible.value = true
   nuxtApp.payload.permix = { context } satisfies PermixPayload
 }
@@ -83,7 +83,15 @@ export function setupOnClient(nuxtApp: any, state: PermixAppState): void {
 
   if (payload && nuxtApp.payload.serverRendered) {
     // Server rendered this page for this user: same context, same markup.
-    state.apply(payload.context)
+    try {
+      state.apply(payload.context)
+    } catch (error) {
+      console.error(
+        '[permix] Running the `shared/permix` rules with the server context failed, denying every check.',
+        error
+      )
+      state.fail()
+    }
     state.visible.value = true
     return
   }

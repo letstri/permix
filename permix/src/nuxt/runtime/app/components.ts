@@ -2,7 +2,8 @@ import type { PropType } from 'vue'
 
 import { defineComponent } from '#imports'
 
-import { usePermix } from './composables'
+import { checkReactive } from './composables'
+import { getInstance, usePermixAppState } from './state'
 
 /**
  * Render the default slot when the check passes, the `otherwise` slot when it
@@ -26,13 +27,14 @@ export const PermixCheck = defineComponent({
     reverse: { type: Boolean, default: false },
   },
   setup(props, { slots }) {
-    const { check } = usePermix(props.instance as 'default')
+    const state = usePermixAppState()
 
     return () => {
-      const allowed = (check as (...args: unknown[]) => boolean)(
+      // Resolved on every render so a changed `instance` prop takes effect.
+      const allowed = checkReactive(state, getInstance(state, props.instance), [
         props.path,
-        props.data
-      )
+        props.data,
+      ])
       return (props.reverse ? !allowed : allowed)
         ? slots.default?.()
         : slots.otherwise?.()

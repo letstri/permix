@@ -61,7 +61,16 @@ export function createPermixRequestState(
         }
         instance = state.context().then((ctx) => {
           const permix = createPermix<Definition>()
-          permix.setup(definition.rules(ctx))
+          try {
+            permix.setup(definition.rules(ctx))
+          } catch (error) {
+            // Fail closed: an instance that is not set up denies
+            // `requirePermission` with a 403 instead of a 500.
+            console.error(
+              `[permix] Running the "${name}" rules with the request context failed, denying every check.`,
+              error
+            )
+          }
           return permix
         })
         cache.set(name, instance)
@@ -110,7 +119,10 @@ export async function requirePermission(
   ...args: CheckArgs<PermixDefinitionOf<'default'>>
 ): Promise<void> {
   const permix = await getPermix(event)
-  if (!(permix.check as (...args: unknown[]) => boolean)(...args)) {
+  if (
+    !permix.isReady() ||
+    !(permix.check as (...args: unknown[]) => boolean)(...args)
+  ) {
     throw createHttpError(403, 'Forbidden')
   }
 }

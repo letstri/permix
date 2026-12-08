@@ -142,6 +142,8 @@ shared/permix/
   flags.ts  → usePermix('flags')
 ```
 
+Test files (`*.test.ts`, `*.spec.ts`), declarations (`*.d.ts`) and files starting with `_` (like `_helpers.ts`) are not instances, so keep shared helpers there under a `_` name.
+
 ```ts title="shared/permix/flags.ts"
 import { definePermix } from 'permix/nuxt/define'
 
@@ -175,6 +177,8 @@ The context changes when the session does. Call `refreshPermix()` afterwards to 
 await $fetch('/api/login', { method: 'POST', body: credentials })
 await refreshPermix()
 ```
+
+If the context fails to load, every check denies (the previous user's permissions are dropped), the page rule is still re-checked, and `refreshPermix()` rethrows the error.
 
 ## Cached and prerendered pages
 

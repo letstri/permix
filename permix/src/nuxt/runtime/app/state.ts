@@ -27,15 +27,36 @@ export interface PermixAppState {
   resolved: Promise<void>
   /** Set up every instance from a context. */
   apply: (context: unknown) => void
-  /** Finish loading without a context: every check denies. */
+  /**
+   * Finish loading without a context: every check denies, including the
+   * instances a previous context had set up.
+   */
   fail: () => void
-  /** Re-fetch the context from the server, e.g. after login or logout. */
+  /**
+   * Re-fetch the context from the server, e.g. after login or logout. When a
+   * newer refresh starts meanwhile, settles with that one instead.
+   */
   refresh: () => Promise<void>
+  /**
+   * Resolves once the first load finished and no refresh is in flight, so the
+   * latest context is in place.
+   */
+  settled: () => Promise<void>
   /** Bumped on every `apply()` so readers re-render. */
   version: ShallowRef<number>
 }
 
 const KEY = '_permix'
+
+/** Same shape, every leaf `false`. */
+function denyAll(rules: unknown): unknown {
+  if (!rules || typeof rules !== 'object') {
+    return false
+  }
+  return Object.fromEntries(
+    Object.entries(rules).map(([key, value]) => [key, denyAll(value)])
+  )
+}
 
 export function createPermixAppState(
   load: () => Promise<unknown>
@@ -54,6 +75,16 @@ export function createPermixAppState(
   // Only the latest `refresh()` may apply its context: an older, slower
   // response must not overwrite a newer one.
   let latestRefresh = 0
+  let latest: Promise<void> | undefined
+
+  // Settle with the latest refresh, not a superseded one (whose errors are
+  // swallowed in `refresh()`).
+  async function settleWith(run: Promise<void>): Promise<void> {
+    await run
+    if (latest && run !== latest) {
+      await settleWith(latest)
+    }
+  }
 
   const state: PermixAppState = {
     instances,
@@ -62,26 +93,54 @@ export function createPermixAppState(
     resolved,
     version,
     apply(context) {
-      for (const [name, definition] of Object.entries(definitions)) {
-        instances[name].setup(definition.rules(context))
+      // Run every `rules()` before touching an instance: when one throws, no
+      // instance is left on a mix of the old and the new context.
+      const rules = Object.entries(definitions).map(
+        ([name, definition]) => [name, definition.rules(context)] as const
+      )
+      for (const [name, value] of rules) {
+        instances[name].setup(value)
       }
       version.value++
       triggerRef(version)
       markResolved()
     },
     fail() {
+      if (version.value > 0) {
+        // A previous context (e.g. the user before logout) must not survive.
+        for (const permix of Object.values(instances)) {
+          permix.setup(denyAll(permix.getRules()) as any)
+        }
+        version.value++
+        triggerRef(version)
+      }
       markResolved()
     },
     async refresh() {
       const id = ++latestRefresh
-      try {
-        const context = await load()
-        if (id === latestRefresh) {
-          state.apply(context)
+      const run = (async () => {
+        try {
+          const context = await load()
+          if (id === latestRefresh) {
+            state.apply(context)
+          }
+        } catch (error) {
+          if (id === latestRefresh) {
+            state.fail()
+            throw error
+          }
         }
-      } catch (error) {
-        state.fail()
-        throw error
+      })()
+      latest = run
+      await settleWith(run)
+    },
+    async settled() {
+      await resolved
+      const current = latest
+      await current?.catch(() => undefined)
+      // A refresh started meanwhile: wait for it too.
+      if (current !== latest) {
+        await state.settled()
       }
     },
   }

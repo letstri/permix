@@ -6,7 +6,11 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import permixModule, { normalizeEndpoint } from './module'
+import permixModule, {
+  isInstanceFile,
+  isSupportedNuxt,
+  normalizeEndpoint,
+} from './module'
 
 const { join } = path
 
@@ -302,6 +306,73 @@ describe('permix/nuxt module', () => {
     await callHook('builder:watch', 'add', 'shared/permix/flags.ts')
     await callHook('builder:watch', 'unlink', 'server/permix.ts')
     expect(called).toStrictEqual(['restart', 'restart'])
+  })
+
+  it('resolves Nuxt 3 watch paths against srcDir', async () => {
+    write(join(rootDir, 'shared/permix.ts'))
+    const { nuxt, callHook, called } = createNuxt(rootDir, undefined, {
+      srcDir: join(rootDir, 'app'),
+    })
+    permixModule({}, nuxt)
+
+    await callHook('builder:watch', 'add', '../shared/permix/flags.ts')
+
+    expect(called).toStrictEqual(['restart'])
+  })
+
+  it('skips test, spec, declaration and `_` helper files in shared/permix/', () => {
+    write(join(rootDir, 'shared/permix/flags.ts'))
+    write(join(rootDir, 'shared/permix/flags.test.ts'))
+    write(join(rootDir, 'shared/permix/flags.spec.mts'))
+    write(join(rootDir, 'shared/permix/_utils.ts'))
+    const { nuxt, template } = createNuxt(rootDir)
+
+    permixModule({}, nuxt)
+
+    const instances = template('permix/instances.mjs')
+    expect(instances).toContain('"flags": i0')
+    expect(instances).not.toContain('test')
+    expect(instances).not.toContain('spec')
+    expect(instances).not.toContain('_utils')
+    expect(isInstanceFile('roles.ts')).toBe(true)
+    expect(isInstanceFile('roles.d.mts')).toBe(false)
+  })
+
+  it('validates the default export of every instance file at runtime', () => {
+    write(join(rootDir, 'shared/permix/flags.ts'))
+    const { nuxt, template } = createNuxt(rootDir)
+
+    permixModule({}, nuxt)
+
+    expect(template('permix/instances.mjs')).toContain(
+      `if (typeof i0?.rules !== 'function') throw new Error(`
+    )
+  })
+
+  it('warns when instances exist but server/permix.ts does not', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    write(join(rootDir, 'shared/permix.ts'))
+    const { nuxt } = createNuxt(rootDir)
+
+    permixModule({}, nuxt)
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('No `server/permix.ts` found')
+    )
+    warn.mockRestore()
+  })
+
+  it('rejects Nuxt versions below 3.16', () => {
+    write(join(rootDir, 'shared/permix.ts'))
+    const { nuxt } = createNuxt(rootDir)
+
+    expect(() => {
+      permixModule({}, { ...nuxt, _version: '3.12.4' })
+    }).toThrow('requires Nuxt >=3.16.0, found 3.12.4')
+    expect(isSupportedNuxt('3.16.0')).toBe(true)
+    expect(isSupportedNuxt('3.16.0-29123.abc')).toBe(true)
+    expect(isSupportedNuxt('4.0.0-alpha.1')).toBe(true)
+    expect(isSupportedNuxt('v3.15.4')).toBe(false)
   })
 
   it('types the `permix` key of nuxt.config', async () => {
