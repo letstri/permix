@@ -57,7 +57,7 @@ permix.hook('ready', () => {
 })
 ```
 
-So `setup` and `ready` fire once per request, and a `hookOnce` handler fires only for the first request. With `permix/next`, register hooks at module scope next to `createPermix`, not inside a request.
+So `setup` and `ready` fire once per request, and a `hookOnce` handler fires only for the first request. With `permix/next`, register hooks at module scope next to `createPermix`, not inside a request. Its route handlers and server actions set up a new instance on every call, so `setup` and `ready` fire once per call there.
 
 ## Subscribing to state
 

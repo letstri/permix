@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import { AsyncLocalStorage } from 'node:async_hooks'
+
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 
 import type { DehydratedState, Permix, ValidateDefinition } from '../core'
@@ -10,6 +13,9 @@ import { createPermix } from './permix'
 const request = vi.hoisted(() => ({
   scope: new Map() as Map<unknown, unknown> | null,
 }))
+
+// Next.js exposes `AsyncLocalStorage` as a global in both runtimes.
+Object.assign(globalThis, { AsyncLocalStorage })
 
 vi.mock('react', async () => {
   const actual = await vi.importActual<typeof import('react')>('react')
@@ -137,26 +143,42 @@ describe('next createPermix(rules)', () => {
     expect(rules).toHaveBeenCalledOnce()
   })
 
-  it('lets user code use the helper while it is setting up', async () => {
-    const nested: Promise<unknown>[] = []
-    const permix = createPermix<Definition>(() => {
-      // Re-entrant call from inside the rules callback.
-      nested.push(permix.get())
-      return rulesFor('alice')
-    })
-    const onSetup = vi.fn(() => {
-      nested.push(permix.get())
-    })
-    permix.hook('setup', onSetup)
+  it.each([
+    ['in a render', startRequest],
+    ['in a route handler', startRouteHandler],
+  ])(
+    'lets user code use the helper while it is setting up (%s)',
+    async (_, start) => {
+      start()
+      const nested: Promise<unknown>[] = []
+      const rules = vi.fn(() => {
+        // Re-entrant call from inside the rules callback.
+        nested.push(permix.get())
+        return rulesFor('alice')
+      })
+      const permix = createPermix<Definition>(rules)
+      const onSetup = vi.fn(() => {
+        nested.push(permix.get())
+      })
+      const onReady = vi.fn(async () => {
+        nested.push(permix.get())
+        await permix.getRules()
+      })
+      permix.hook('setup', onSetup)
+      permix.hook('ready', onReady)
 
-    const instance = await permix.get()
+      const instance = await permix.get()
 
-    expect(onSetup).toHaveBeenCalledOnce()
-    await expect(Promise.all(nested)).resolves.toStrictEqual([
-      instance,
-      instance,
-    ])
-  })
+      await expect(Promise.all(nested)).resolves.toStrictEqual([
+        instance,
+        instance,
+        instance,
+      ])
+      expect(rules).toHaveBeenCalledOnce()
+      expect(onSetup).toHaveBeenCalledOnce()
+      expect(onReady).toHaveBeenCalledOnce()
+    }
+  )
 
   it('accepts rules from a template', async () => {
     const guest = createPermix<Definition>().template(rulesFor(null))

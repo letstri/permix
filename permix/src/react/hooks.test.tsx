@@ -1,9 +1,10 @@
 import { render, renderHook, waitFor } from '@testing-library/react'
 import * as React from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 
+import type { ValidateDefinition } from '../core'
 import { createPermix } from '../core'
-import { PermixProvider, usePermix } from './index'
+import { createComponents, PermixProvider, usePermix } from './index'
 import '@testing-library/jest-dom/vitest'
 
 describe('permix react', () => {
@@ -160,5 +161,25 @@ describe('permix react', () => {
 
     expect(result.current.check('post.read')).toBe(true)
     expect(onCheck).toHaveBeenCalledWith({ path: 'post.read', data: undefined })
+  })
+
+  it('types checks from a type argument, and rejects every path without one', () => {
+    type Definition = ValidateDefinition<{ post: ['create', 'read'] }>
+
+    // Type-only: never rendered.
+    function TypeOnly() {
+      const typed = usePermix<Definition>()
+      typed.check('post.create')
+      // @ts-expect-error not a path of `Definition`
+      typed.check('post.updte')
+
+      // @ts-expect-error no definition: no path is valid
+      usePermix().check('post.create')
+
+      const { Check } = createComponents()
+      // @ts-expect-error no definition: no path is valid
+      return <Check path="post.create">-</Check>
+    }
+    expectTypeOf(TypeOnly).toBeFunction()
   })
 })

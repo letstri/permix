@@ -77,7 +77,9 @@ export interface PermixComponents<D extends Definition> {
   Check: <P extends RulesPaths<D>>(props: CheckProps<D, P>) => React.ReactNode
 }
 
-export function createComponents<D extends Definition>(
+// `D` defaults to `never`, like `usePermix`, so a missing type argument is an
+// error instead of an untyped `<Check>`.
+export function createComponents<D extends Definition = never>(
   permix?: PermixTypeSource<D>
 ): PermixComponents<D> {
   function Check<P extends RulesPaths<D>>({

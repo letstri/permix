@@ -4,7 +4,7 @@ description: Per-request permissions for the Next.js App Router
 icon: RiNextjsLine
 ---
 
-`permix/next` gives the App Router a per-request Permix instance backed by React's [`cache()`](https://react.dev/reference/react/cache). You give it a function that returns the rules for the current request. It runs once per request, the first time a layout, page, route handler or server action checks, so render order doesn't matter. The client hydrates the dehydrated state through [`permix/react`](/docs/integrations/react).
+`permix/next` gives the App Router a per-request Permix instance backed by React's [`cache()`](https://react.dev/reference/react/cache). You give it a function that returns the rules for the current request. While rendering, it runs once per request, the first time a layout or page checks, so render order doesn't matter. Route handlers and server actions run it too (see [below](#check-on-the-server)). The client hydrates the dehydrated state through [`permix/react`](/docs/integrations/react).
 
 ## Setup
 
@@ -115,18 +115,20 @@ export async function POST() {
 }
 ```
 
-Outside a render, React's `cache()` isn't scoped to the request, so each call in a route handler or server action runs the rules function again. Use `await permix.get()` once when you check more than once there. Never store an instance or its rules in a module-level variable: that breaks per-request isolation.
+Outside a render, React's `cache()` isn't scoped to the request, so each call in a route handler or server action sets up a new instance: it runs the rules function again and fires the `setup` and `ready` hooks again. Use `await permix.get()` once when you check more than once there. Never store an instance or its rules in a module-level variable: that breaks per-request isolation.
 
 ### Without a rules function
 
 `createPermix<D>()` without arguments keeps the synchronous API: you call `permix.setup(rules)` and `permix.check()` returns a `boolean`.
 
 <Callout type="warn">
-  Only check in the component that called `setup()`, or in a function it calls.
-  Next.js renders layouts and pages in parallel and doesn't render the layout
-  again on client-side navigations, so a page can check before a layout's
-  `setup()` runs and throw `PermixNotReadyError`. Route handlers never render
-  the layout. Pass a rules function to avoid this.
+  The synchronous helper only works while rendering, and only in the component
+  that called `setup()` or in a function it calls. Next.js renders layouts and
+  pages in parallel and doesn't render the layout again on client-side
+  navigations, so a page can check before a layout's `setup()` runs and throw
+  `PermixNotReadyError`. In route handlers and server actions every call gets a
+  new instance, so `check()` throws `PermixNotReadyError` even right after
+  `setup()` in the same handler. Pass a rules function to avoid both.
 </Callout>
 
 ## Client provider
@@ -196,7 +198,7 @@ Keep `lib/permix.ts` free of server-only imports (a database client, `next/heade
 
 ## Hooks
 
-Register hooks on the helper in `lib/permix.server.ts`; they fire for every request's instance (`setup` and `ready` once per request, `check` on every check), and `hookOnce` fires for the first request only. See the [Events guide](/docs/guide/events).
+Register hooks on the helper in `lib/permix.server.ts`; they fire for every request's instance (`setup` and `ready` once per request while rendering, but on every call in route handlers and server actions; `check` on every check), and `hookOnce` fires for the first request only. See the [Events guide](/docs/guide/events).
 
 ## API
 
