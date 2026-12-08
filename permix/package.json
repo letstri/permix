@@ -8,6 +8,7 @@
     "access-control",
     "acl",
     "authorization",
+    "better-auth",
     "frontend",
     "javascript",
     "nestjs",
@@ -16,6 +17,8 @@
     "permissions-management",
     "rbac",
     "react",
+    "react-router",
+    "remix",
     "security",
     "solid",
     "svelte",
@@ -117,6 +120,10 @@
       "types": "./dist/effect/v3/index.d.mts",
       "import": "./dist/effect/v3/index.mjs"
     },
+    "./better-auth": {
+      "types": "./dist/better-auth/index.d.mts",
+      "import": "./dist/better-auth/index.mjs"
+    },
     "./next": {
       "types": "./dist/next/index.d.mts",
       "import": "./dist/next/index.mjs"
@@ -124,6 +131,10 @@
     "./tanstack-start": {
       "types": "./dist/tanstack-start/index.d.mts",
       "import": "./dist/tanstack-start/index.mjs"
+    },
+    "./react-router": {
+      "types": "./dist/react-router/index.d.mts",
+      "import": "./dist/react-router/index.mjs"
     },
     "./nest": {
       "types": "./dist/nest/index.d.mts",
@@ -161,6 +172,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "^5.1.2",
     "@vue/test-utils": "^2.6.0",
+    "better-auth": "^1.7.30",
     "drizzle-orm": "1.0.0-rc.6",
     "effect": "^4.2.1",
     "effect-v3": "npm:effect@^3.22.6",
@@ -168,6 +180,7 @@
     "happy-dom": "^21.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-router": "^8.5.3",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "solid-js": "^2.0.5",
@@ -200,6 +213,7 @@
     "next": ">=14",
     "react": ">=18",
     "react-dom": ">=18",
+    "react-router": ">=8",
     "reflect-metadata": ">=0.1.13",
     "solid-js": ">=1",
     "svelte": ">=5",
@@ -252,6 +266,9 @@
       "optional": true
     },
     "react-dom": {
+      "optional": true
+    },
+    "react-router": {
       "optional": true
     },
     "reflect-metadata": {

@@ -2,29 +2,11 @@
 
 import type { DehydratedState, Permix } from 'permix'
 import { createPermix } from 'permix'
-import {
-  PermixHydrate,
-  PermixProvider,
-  usePermix as useReactPermix,
-} from 'permix/react'
-import { createContext, use, useLayoutEffect, useState } from 'react'
+import { PermixHydrate, PermixProvider } from 'permix/react'
+import { useLayoutEffect, useState } from 'react'
 
 import type { Session } from '@/lib/auth'
 import type { PermissionsDefinition } from '@/lib/permix'
-
-const ClientPermixContext = createContext<Permix<PermissionsDefinition> | null>(
-  null
-)
-
-export function usePermix() {
-  const permix = use(ClientPermixContext)
-
-  if (!permix) {
-    throw new Error('usePermix must be used within <Providers>')
-  }
-
-  return useReactPermix(permix)
-}
 
 function ClientRulesSetup({
   permix,
@@ -67,14 +49,12 @@ export function Providers({
   const [permix] = useState(() => createPermix<PermissionsDefinition>())
 
   return (
-    <ClientPermixContext value={permix}>
-      <PermixProvider permix={permix}>
-        <PermixHydrate state={state}>
-          <ClientRulesSetup permix={permix} session={session}>
-            {children}
-          </ClientRulesSetup>
-        </PermixHydrate>
-      </PermixProvider>
-    </ClientPermixContext>
+    <PermixProvider permix={permix}>
+      <PermixHydrate state={state}>
+        <ClientRulesSetup permix={permix} session={session}>
+          {children}
+        </ClientRulesSetup>
+      </PermixHydrate>
+    </PermixProvider>
   )
 }

@@ -137,28 +137,10 @@ Client components also render on the server, so create the client instance in `u
 'use client'
 
 import { createPermix } from 'permix'
-import type { DehydratedState, Permix } from 'permix'
-import {
-  PermixHydrate,
-  PermixProvider,
-  usePermix as useReactPermix,
-} from 'permix/react'
-import { createContext, useContext, useState } from 'react'
+import type { DehydratedState } from 'permix'
+import { PermixHydrate, PermixProvider } from 'permix/react'
+import { useState } from 'react'
 import type { PermissionsDefinition } from '@/lib/permix'
-
-const ClientPermixContext = createContext<Permix<PermissionsDefinition> | null>(
-  null
-)
-
-export function usePermix() {
-  const permix = useContext(ClientPermixContext)
-
-  if (!permix) {
-    throw new Error('usePermix must be used within <Providers>')
-  }
-
-  return useReactPermix(permix)
-}
 
 export function Providers({
   state,
@@ -170,11 +152,9 @@ export function Providers({
   const [permix] = useState(() => createPermix<PermissionsDefinition>())
 
   return (
-    <ClientPermixContext.Provider value={permix}>
-      <PermixProvider permix={permix}>
-        <PermixHydrate state={state}>{children}</PermixHydrate>
-      </PermixProvider>
-    </ClientPermixContext.Provider>
+    <PermixProvider permix={permix}>
+      <PermixHydrate state={state}>{children}</PermixHydrate>
+    </PermixProvider>
   )
 }
 ```
@@ -183,23 +163,36 @@ Hydrated rules are plain booleans and do not mark the instance ready. Call `perm
 
 ## Use on the client
 
+Pass the helper from `lib/permix.ts` to `usePermix` and `createComponents`. It only supplies the definition type: checks run against the instance from the nearest `PermixProvider`, so importing the helper into a client component shares no state.
+
 ```tsx title="app/posts/[id]/edit-button.tsx"
 'use client'
 
-import { usePermix } from '@/app/providers'
+import { createComponents, usePermix } from 'permix/react'
+import { permix } from '@/lib/permix'
+
+const { Check } = createComponents(permix)
 
 export function EditButton({
   post,
 }: {
   post: { id: string; authorId: string }
 }) {
-  const { check } = usePermix()
+  const { check } = usePermix(permix)
 
   return check('post.update', post) ? <button>Edit post</button> : null
 }
+
+export function DeleteButton() {
+  return (
+    <Check path="post.delete">
+      <button>Delete post</button>
+    </Check>
+  )
+}
 ```
 
-For the [`Check` component](/docs/integrations/react#check-component), call `createComponents` at module level with a client instance of the same definition that you never `setup()` or `hydrate()`: `Check` reads rules from the nearest `PermixProvider`, so that instance only supplies the types.
+Keep `lib/permix.ts` free of server-only imports (a database client, `next/headers`), since client components import it too.
 
 ## Hooks
 
@@ -221,7 +214,7 @@ Register hooks on the helper in `lib/permix.server.ts`; they fire for every requ
 
 `createPermix<D>()` without a rules function returns the synchronous helper: `setup(rules)`, and `check`, `get`, `getRules` and `dehydrate` without `Promise`.
 
-For other React SSR frameworks, use [`permix/tanstack-start`](/docs/integrations/tanstack-start) or create a core instance per request as shown in the [Hydration guide](/docs/guide/hydration).
+For other React SSR frameworks, use [`permix/tanstack-start`](/docs/integrations/tanstack-start), [`permix/react-router`](/docs/integrations/react-router) or create a core instance per request as shown in the [Hydration guide](/docs/guide/hydration).
 
 ## Example
 

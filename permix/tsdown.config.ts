@@ -22,8 +22,10 @@ export default defineConfig({
     './src/effect/v3/index.ts',
     './src/drizzle/index.ts',
     './src/drizzle/legacy/index.ts',
+    './src/better-auth/index.ts',
     './src/next/index.ts',
     './src/tanstack-start/index.ts',
+    './src/react-router/index.ts',
     './src/nest/index.ts',
   ],
   // `effect-v3` and `solid-js-v1` are dev-only aliases for older majors;

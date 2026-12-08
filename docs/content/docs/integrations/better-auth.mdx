@@ -1,0 +1,430 @@
+---
+title: Better Auth
+description: Build Permix rules from Better Auth sessions and access control roles
+icon: RiShieldUserLine
+---
+
+[Better Auth](https://better-auth.com) tells you **who** the user is. Permix decides **what** they can do. You connect them in one of three ways:
+
+| You have | Use |
+| --- | --- |
+| A session, with rules that depend on the user or the data | [Rules from the session](#rules-from-the-session). No extra import. |
+| Roles from Better Auth's `admin` or `organization` plugin (`createAccessControl`) | [`permix/better-auth`](#roles-from-access-control) turns them into rules. |
+| A client-only SPA whose rules need server-only data | [Permissions in the session](#permissions-in-the-session) with `customSession`. |
+
+`permix/better-auth` doesn't import `better-auth`, so there is no peer dependency to keep in sync.
+
+## Rules from the session
+
+Write one function that turns a Better Auth session into rules, and import it on both the server and the client:
+
+```ts title="lib/permix.ts"
+import type { Rules } from 'permix'
+
+export interface Post {
+  id: string
+  authorId: string
+}
+
+export type PermissionsDefinition = {
+  post: [
+    { name: 'create'; type: Post },
+    { name: 'read'; type: Post },
+    { name: 'update'; type: Post },
+    { name: 'delete'; type: Post },
+  ]
+}
+
+// Only the fields the rules read, so both the server session and the client
+// session fit, whatever client plugins you use.
+export type Session = {
+  user: { id: string; role?: string | null }
+} | null
+
+export function rulesFor(session: Session): Rules<PermissionsDefinition> {
+  return {
+    post: {
+      create: !!session,
+      read: true,
+      // Check the session first: with no session and no post, both ids are
+      // `undefined` and a bare comparison would return `true`.
+      update: (post) => !!session && post?.authorId === session.user.id,
+      // `role` comes from the admin plugin and may hold several roles: 'admin,user'
+      delete: !!session?.user.role?.split(',').includes('admin'),
+    },
+  }
+}
+```
+
+`Session` is structural on purpose. `auth.$Infer.Session` and the client's `useSession()` type differ (the client only knows `user.role` with `adminClient()` or `inferAdditionalFields<typeof auth>()`), so a type with only the fields you read accepts both. Add fields to it as your rules need them.
+
+### On the server
+
+Resolve the session in the adapter's setup callback. It runs once per request, so users never share rules:
+
+```ts title="server.ts"
+import { Hono } from 'hono'
+import { createPermix } from 'permix/hono'
+import { auth } from './lib/auth'
+import { rulesFor, type PermissionsDefinition } from './lib/permix'
+
+const permix = createPermix<PermissionsDefinition>()
+const app = new Hono()
+
+app.on(['GET', 'POST'], '/api/auth/*', (c) => auth.handler(c.req.raw))
+
+app.use(
+  permix.setupMiddleware(async ({ c }) =>
+    rulesFor(await auth.api.getSession({ headers: c.req.raw.headers }))
+  )
+)
+
+app.post('/posts', permix.checkMiddleware('post.create'), (c) =>
+  c.json({ ok: true })
+)
+```
+
+Other adapters work the same way, for example:
+
+- **Next.js** (`permix/next`): `createPermix<PermissionsDefinition>(async () => rulesFor(await auth.api.getSession({ headers: await headers() })))` in a server-only file, then `await permix.check(...)` in layouts, pages and route handlers. See [Next.js](/docs/integrations/next).
+- **TanStack Start** (`permix/tanstack-start`): put the same call in `createSetupHandler()` inside your own `createMiddleware().server()`. That keeps `auth` and its database client out of the client bundle; see [server-only imports](/docs/integrations/tanstack-start#server-only-imports-in-the-setup-callback).
+
+<Callout type="warn">
+  Never call `setup()` on a module-level instance from the server. Concurrent
+  requests would share one user's rules. Use the adapter's `setupMiddleware`, or
+  create an instance per request as in the [Hydration
+  guide](/docs/guide/hydration#server-side-rendering).
+</Callout>
+
+### On the client
+
+Better Auth already sends the session to the client, so the client can run the same `rulesFor` and keep function rules such as `post.update`:
+
+```tsx title="components/permix-session.tsx"
+'use client'
+
+import type { Permix } from 'permix'
+import { useLayoutEffect } from 'react'
+import { authClient } from '@/lib/auth-client'
+import { rulesFor, type PermissionsDefinition } from '@/lib/permix'
+
+export function PermixSession({
+  permix,
+  children,
+}: {
+  permix: Permix<PermissionsDefinition>
+  children: React.ReactNode
+}) {
+  const { data: session, isPending } = authClient.useSession()
+
+  useLayoutEffect(() => {
+    if (!isPending) {
+      permix.setup(rulesFor(session))
+    }
+  }, [permix, session, isPending])
+
+  return children
+}
+```
+
+Pass it the client instance you give `PermixProvider`. With SSR, create that instance per render (in `useState`), not at module level.
+
+Wrap it in `PermixHydrate` so the first render uses the server's state, then `setup()` restores the function rules. See [Hydration](/docs/guide/hydration) and the client setup for [Next.js](/docs/integrations/next#client-provider) or [TanStack Start](/docs/integrations/tanstack-start#router-context).
+
+## Roles from access control
+
+Better Auth's [admin](https://better-auth.com/docs/plugins/admin#access-control) and [organization](https://better-auth.com/docs/plugins/organization#access-control) plugins define roles with `createAccessControl`. Pass the same `ac` and roles to `createRoleRules` to get Permix rules for a role:
+
+```ts title="lib/permissions.ts"
+import { createAccessControl } from 'better-auth/plugins/access'
+import {
+  adminAc,
+  defaultStatements,
+  memberAc,
+  ownerAc,
+} from 'better-auth/plugins/organization/access'
+import type { AccessControlDefinition } from 'permix/better-auth'
+import { createRoleRules } from 'permix/better-auth'
+
+export const statement = {
+  ...defaultStatements,
+  project: ['create', 'share', 'update', 'delete'],
+} as const
+
+export const ac = createAccessControl(statement)
+
+export const member = ac.newRole({
+  ...memberAc.statements,
+  project: ['create'],
+})
+export const admin = ac.newRole({
+  ...adminAc.statements,
+  project: ['create', 'update'],
+})
+export const owner = ac.newRole({
+  ...ownerAc.statements,
+  project: ['create', 'share', 'update', 'delete'],
+})
+
+// The Permix definition mirrors the statement.
+export type PermissionsDefinition = AccessControlDefinition<typeof statement>
+
+export const roleRules = createRoleRules(ac, { owner, admin, member })
+```
+
+```ts title="lib/auth.ts"
+import { betterAuth } from 'better-auth'
+import { organization } from 'better-auth/plugins'
+import { ac, admin, member, owner } from './permissions'
+
+export const auth = betterAuth({
+  plugins: [organization({ ac, roles: { owner, admin, member } })],
+})
+```
+
+`roleRules(role)` returns a `boolean` for every action in the statement:
+
+```ts
+roleRules('member')
+// { project: { create: true, share: false, update: false, delete: false }, organization: { ... }, ... }
+
+roleRules('admin,member') // an action is allowed when any role allows it
+roleRules(null) // everything false
+```
+
+- **Several roles.** Better Auth stores them as a comma-separated string. Pass `member.role` or `user.role` as is, or pass an array. Names are trimmed (`'admin, member'`), as in the organization plugin. The admin plugin's `hasPermission` doesn't trim, so store admin roles without spaces or both checks can disagree.
+- **Unknown or missing roles.** Unknown role names, `null`, `undefined` and roles without a `statements` object allow nothing, unless you set `defaultRole`. Nothing throws, so a deleted or malformed role denies the request instead of crashing it.
+- **Only the statement counts.** Grants for resources or actions that aren't in `ac.statements` are ignored.
+
+### Organization roles
+
+`auth.api.getActiveMember()` throws instead of returning `null` when the user is signed out, has no active organization or isn't a member of it. Catch Better Auth's `APIError` so those requests get deny-all rules instead of failing:
+
+```ts title="lib/active-member.ts"
+import { APIError } from 'better-auth/api'
+import { auth } from './auth'
+
+export async function getActiveMember(headers: Headers) {
+  try {
+    return await auth.api.getActiveMember({ headers })
+  } catch (error) {
+    // Signed out, no active organization, or not a member: no role.
+    if (error instanceof APIError) return null
+    throw error
+  }
+}
+```
+
+```ts title="server.ts"
+app.use(
+  permix.setupMiddleware(async ({ c }) => {
+    const member = await getActiveMember(c.req.raw.headers)
+
+    return roleRules(member?.role)
+  })
+)
+```
+
+On the client, use `useActiveMember()` and wait until it has loaded. Otherwise the first `setup()` runs with no member and denies everything until the request finishes:
+
+```tsx
+const { data: member, isPending } = authClient.useActiveMember()
+
+useLayoutEffect(() => {
+  if (!isPending) {
+    permix.setup(roleRules(member?.role))
+  }
+}, [member, isPending])
+```
+
+### Admin plugin roles
+
+Pass `session?.user.role` instead. The admin plugin gives users without a role its `defaultRole` (`'user'` unless you change it), so pass the same default to `createRoleRules`:
+
+```ts
+import { adminAc, defaultAc, userAc } from 'better-auth/plugins/admin/access'
+
+// Or the `ac` and `roles` you pass to `admin({ ac, roles })`.
+const roleRules = createRoleRules(
+  defaultAc,
+  { admin: adminAc, user: userAc },
+  { defaultRole: 'user' } // same as admin({ defaultRole })
+)
+
+roleRules(session?.user.role)
+```
+
+Better Auth also treats every user in `admin({ adminUserIds })` as allowed to do anything, whatever their role. `createRoleRules` only sees roles, so handle those users in your own rules, for example by passing `'admin'` for them.
+
+### Add data-aware rules
+
+Roles answer "can an admin update projects?". To also ask "can this user update **this** project?", merge the statement definition with your own actions and override them after spreading the role rules:
+
+```ts
+import type { MergePermix, Rules } from 'permix'
+import type { AccessControlDefinition } from 'permix/better-auth'
+
+interface Project {
+  id: string
+  ownerId: string
+}
+
+type PermissionsDefinition = MergePermix<
+  AccessControlDefinition<typeof statement>,
+  { project: [{ name: 'archive'; type: Project }] }
+>
+
+function rulesFor(
+  member: { userId: string; role: string } | null
+): Rules<PermissionsDefinition> {
+  const base = roleRules(member?.role)
+
+  return {
+    ...base,
+    project: {
+      ...base.project,
+      archive: (project) => !!member && project?.ownerId === member.userId,
+    },
+  }
+}
+```
+
+Role rules are plain booleans, so they also fit actions you declare with a `type` (as long as they aren't `required: true`).
+
+### Dynamic roles
+
+With `organization({ dynamicAccessControl: { enabled: true } })`, roles live in the database. Load them for the active organization and add them to the static roles. `listOrgRoles` needs the `ac.read` permission, which Better Auth's default roles all have. Like `getActiveMember`, it throws for signed-out users and users outside the organization, so load the member first and skip the roles query when there is none:
+
+```ts
+import { APIError } from 'better-auth/api'
+import { getActiveMember } from './lib/active-member'
+
+app.use(
+  permix.setupMiddleware(async ({ c }) => {
+    const headers = c.req.raw.headers
+    const activeMember = await getActiveMember(headers)
+
+    if (!activeMember) {
+      return roleRules(null)
+    }
+
+    const dynamicRoles = await auth.api
+      .listOrgRoles({ headers })
+      .catch((error) => {
+        // Without `ac.read`, fall back to the static roles.
+        if (error instanceof APIError) return []
+        throw error
+      })
+
+    const roles = {
+      owner,
+      admin,
+      member,
+      ...Object.fromEntries(
+        dynamicRoles.map((role) => [role.role, { statements: role.permission }])
+      ),
+    }
+
+    return createRoleRules(ac, roles)(activeMember.role)
+  })
+)
+```
+
+## Permissions in the session
+
+If your client is a plain SPA and the rules need data only the server has, compute them on the server and add them to the session with Better Auth's [`customSession`](https://better-auth.com/docs/concepts/session-management#customizing-session-response) plugin:
+
+```ts title="lib/auth.ts"
+import { betterAuth } from 'better-auth'
+import { customSession } from 'better-auth/plugins'
+import { createPermix } from 'permix'
+import { rulesFor, type PermissionsDefinition } from './permix'
+
+export const auth = betterAuth({
+  plugins: [
+    customSession(async ({ user, session }) => {
+      const permix = createPermix<PermissionsDefinition>()
+
+      permix.setup(rulesFor({ user }))
+
+      return { user, session, permissions: permix.dehydrate() }
+    }),
+  ],
+})
+```
+
+Here `rulesFor` can't take `typeof auth.$Infer.Session`, because `auth` would then depend on its own type. Give it a structural type such as `{ user: { id: string; role?: string | null } } | null` instead. Make it `async` and `await` it if it loads data.
+
+```ts title="lib/permix-client.ts"
+import type { DehydratedState } from 'permix'
+import { createPermix } from 'permix'
+import type { PermissionsDefinition } from './permix'
+
+export const permix = createPermix<PermissionsDefinition>()
+
+export const guestPermissions: DehydratedState<PermissionsDefinition> = {
+  post: { create: false, read: true, update: false, delete: false },
+}
+```
+
+```tsx title="app.tsx"
+import { createAuthClient } from 'better-auth/react'
+import { customSessionClient } from 'better-auth/client/plugins'
+import { PermixHydrate, PermixProvider } from 'permix/react'
+import type { auth } from './lib/auth'
+import { guestPermissions, permix } from './lib/permix-client'
+
+const authClient = createAuthClient({
+  plugins: [customSessionClient<typeof auth>()],
+})
+
+export function App() {
+  const { data, isPending } = authClient.useSession()
+
+  if (isPending) {
+    return null
+  }
+
+  return (
+    <PermixProvider permix={permix}>
+      <PermixHydrate state={data?.permissions ?? guestPermissions}>
+        <Routes />
+      </PermixHydrate>
+    </PermixProvider>
+  )
+}
+```
+
+`customSession` only runs for signed-in users, so `guestPermissions` covers signed-out visitors. A module-level `permix` is fine here because an SPA never renders on the server.
+
+Keep these trade-offs in mind:
+
+- **Booleans only.** `dehydrate()` collapses function rules to their no-data result, so `post.update` can't check a specific post on the client.
+- **Runs on every session fetch.** Keep `rulesFor` fast, or cache what it loads.
+- **Stale until refetch.** Role changes show up after the session refetches. With `session.cookieCache` enabled, that can take up to its `maxAge`.
+- **One per app.** `customSession` replaces the `/get-session` response, so put everything you add to the session in a single `customSession` call.
+
+## Permix and Better Auth access control
+
+Better Auth can check roles on its own with `auth.api.hasPermission` and `authClient.organization.checkRolePermission`. Keep using its `ac` as the source of truth for roles, and add Permix when you need:
+
+- **Data-aware rules.** Check a specific record, for example "only the author can edit this post". See [ReBAC](/docs/guide/rebac).
+- **Route protection.** Use `checkMiddleware` for [Hono](/docs/integrations/hono), [Express](/docs/integrations/express), [tRPC](/docs/integrations/trpc) and the other integrations.
+- **UI bindings.** Use [React](/docs/integrations/react), [Vue](/docs/integrations/vue), [Solid](/docs/integrations/solid) or [Svelte](/docs/integrations/svelte) hooks and `<Check>` components, with SSR [hydration](/docs/guide/hydration).
+- **Permissions outside roles.** For example feature flags, plan limits or resource ownership.
+
+<Callout type="info">
+  Client-side checks only change what the user sees. Enforce every permission on
+  the server, where the session can't be forged.
+</Callout>
+
+## API
+
+`permix/better-auth` exports:
+
+| Export | Description |
+| --- | --- |
+| `createRoleRules(ac, roles, options?)` | Returns `(role) => rules`. `role` is a role name, a comma-separated string, an array, `null` or `undefined`. `options.defaultRole` is used when the role is empty. |
+| `RoleRulesOptions` | The `options` type: `{ defaultRole?: keyof roles }`. |
+| `AccessControlDefinition<typeof statement>` | A Permix definition with one entity per statement resource. |
+| `RoleRules<typeof statement>` | The return type of `roleRules(role)`: a `boolean` for every statement action. |
