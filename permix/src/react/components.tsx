@@ -78,7 +78,7 @@ export interface PermixComponents<D extends Definition> {
 }
 
 export function createComponents<D extends Definition>(
-  permix: PermixTypeSource<D>
+  permix?: PermixTypeSource<D>
 ): PermixComponents<D> {
   function Check<P extends RulesPaths<D>>({
     children,

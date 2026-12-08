@@ -163,22 +163,22 @@ Hydrated rules are plain booleans and do not mark the instance ready. Call `perm
 
 ## Use on the client
 
-Pass the helper from `lib/permix.ts` to `usePermix` and `createComponents`. It only supplies the definition type: checks run against the instance from the nearest `PermixProvider`, so importing the helper into a client component shares no state.
+Pass the definition type to `usePermix` and `createComponents`. Checks run against the instance from the nearest `PermixProvider`, so client components never import the server helper:
 
 ```tsx title="app/posts/[id]/edit-button.tsx"
 'use client'
 
 import { createComponents, usePermix } from 'permix/react'
-import { permix } from '@/lib/permix'
+import type { PermissionsDefinition } from '@/lib/permix'
 
-const { Check } = createComponents(permix)
+const { Check } = createComponents<PermissionsDefinition>()
 
 export function EditButton({
   post,
 }: {
   post: { id: string; authorId: string }
 }) {
-  const { check } = usePermix(permix)
+  const { check } = usePermix<PermissionsDefinition>()
 
   return check('post.update', post) ? <button>Edit post</button> : null
 }
@@ -192,7 +192,7 @@ export function DeleteButton() {
 }
 ```
 
-Keep `lib/permix.ts` free of server-only imports (a database client, `next/headers`), since client components import it too.
+Keep `lib/permix.ts` free of server-only imports (a database client, `next/headers`), since client components import its types.
 
 ## Hooks
 
