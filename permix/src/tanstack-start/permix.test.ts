@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
+import { createServerFn, createStart } from '@tanstack/react-start'
+import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 
 import type { ValidateDefinition } from '../core'
 import {
@@ -149,6 +150,34 @@ describe('tanstack-start createPermix', () => {
     )
   })
 
+  it('returns an independent factory from contextKey()', async () => {
+    const base = createPermix<PermissionsDefinition>()
+    const custom = base.contextKey('permissions')
+    const other = base.contextKey('other')
+    const baseCheck = vi.fn()
+    const customCheck = vi.fn()
+    base.hook('check', baseCheck)
+    custom.hook('check', customCheck)
+
+    expect(base.key).toBe('__permix')
+    expect(custom.key).toBe('permissions')
+    expect(other.key).toBe('other')
+
+    const run = runServer(
+      custom.setupMiddleware({ post: { create: true, read: true } }),
+      { request: new Request('http://localhost') }
+    )
+    await run.result
+
+    expect(run.received.context.permissions).toBeDefined()
+    expect(run.received.context.__permix).toBeUndefined()
+    expect(base.get(run.received.context)).toBeNull()
+
+    custom.getOrThrow(run.received.context).check('post.create')
+    expect(customCheck).toHaveBeenCalledOnce()
+    expect(baseCheck).not.toHaveBeenCalled()
+  })
+
   describe('createSetupHandler', () => {
     it('returns a handler usable inside an app-owned server boundary', async () => {
       const permix = createPermix<PermissionsDefinition>()
@@ -287,6 +316,28 @@ describe('tanstack-start createPermix', () => {
       ).rejects.toThrow(PermixError)
     })
 
+    it('throws a 403 error so TanStack Start answers 403', async () => {
+      const permix = createPermix<PermissionsDefinition>()
+
+      await expect(
+        runServer(permix.checkMiddleware('post.create'), {
+          context: { [permix.key]: createInstance({ create: false }) },
+        }).result
+      ).rejects.toMatchObject({ name: 'PermixForbiddenError', status: 403 })
+    })
+
+    it('still throws when a custom onForbidden returns nothing', async () => {
+      const permix = createPermix<PermissionsDefinition>({
+        onForbidden: (() => undefined) as never,
+      })
+      const run = runServer(permix.checkMiddleware('post.create'), {
+        context: { [permix.key]: createInstance({ create: false }) },
+      })
+
+      await expect(run.result).rejects.toMatchObject({ status: 403 })
+      expect(run.next).not.toHaveBeenCalled()
+    })
+
     it('calls a custom onForbidden handler', async () => {
       const onForbidden = vi.fn(({ next }: { next: (...args: any[]) => any }) =>
         next()
@@ -305,6 +356,24 @@ describe('tanstack-start createPermix', () => {
         data: undefined,
       })
       expect(run.next).toHaveBeenCalledOnce()
+    })
+
+    it('is typed as a function middleware', () => {
+      const permix = createPermix<PermissionsDefinition>()
+      const middleware = permix.checkMiddleware('post.create')
+
+      expect(middleware.options.server).toBeTypeOf('function')
+      // The guard is already built: `.server()` is not exposed.
+      expectTypeOf(middleware).not.toHaveProperty('server')
+
+      // Type-only: these run TanStack Start's own constraints.
+      const typecheck = () => {
+        createStart(() => ({ functionMiddleware: [middleware] }))
+        createServerFn({ method: 'POST' })
+          .middleware([permix.checkMiddleware('post.read'), middleware])
+          .handler(() => ({ ok: true }))
+      }
+      expect(typecheck).toBeTypeOf('function')
     })
 
     it('throws PermixNotFoundError when setup did not run', async () => {

@@ -20,7 +20,18 @@ export interface UsePermixReturn<N extends PermixInstanceName> {
    * (`isReady` is `false`), never throws.
    */
   check: Permix<PermixDefinitionOf<N>>['check']
+  /**
+   * Whether loading the permission context finished, successfully or not.
+   * Check `error` to tell them apart.
+   */
   isReady: ComputedRef<boolean>
+  /**
+   * Why loading the permission context failed (the server's
+   * `server/permix.ts` threw, the endpoint was unreachable, or the rules
+   * threw), `null` otherwise. Every check denies while it is set. Cleared by
+   * a successful `refreshPermix()`. Stays `null` until `isReady`.
+   */
+  error: ComputedRef<Error | null>
   /** The core instance for this Nuxt app (per request during SSR). */
   permix: Permix<PermixDefinitionOf<N>>
 }
@@ -38,7 +49,15 @@ export function checkReactive(
   if (state.version.value === 0 || !state.visible.value || !permix.isReady()) {
     return false
   }
-  return (permix.check as (...args: unknown[]) => boolean)(...args)
+  try {
+    return (permix.check as (...args: unknown[]) => boolean)(...args)
+  } catch (error) {
+    // Keep the "never throws" contract: an unknown path (e.g. a typo in a
+    // `<PermixCheck path>`) or a throwing rule denies instead of breaking the
+    // render.
+    console.warn('[permix] Check failed, denying.', error)
+    return false
+  }
 }
 
 /**
@@ -57,6 +76,8 @@ export function usePermix<N extends PermixInstanceName = 'default'>(
   const permix = getInstance(state, name ?? 'default')
 
   const isReady = computed(() => state.visible.value)
+  // Gated like `isReady`, so the first client render matches the server's.
+  const error = computed(() => (state.visible.value ? state.error.value : null))
 
   const check = ((...args: unknown[]) =>
     checkReactive(state, permix, args)) as unknown as Permix<
@@ -68,6 +89,7 @@ export function usePermix<N extends PermixInstanceName = 'default'>(
   return {
     check,
     isReady,
+    error,
     permix: permix as unknown as Permix<PermixDefinitionOf<N>>,
   }
 }

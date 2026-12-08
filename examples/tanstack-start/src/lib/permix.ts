@@ -38,17 +38,26 @@ export interface RouterContext {
   permix: PermixInstance
 }
 
-export function createClientRules(
+// One source of truth for the rules: `src/start.ts` sets them up per request on
+// the server, and the client re-applies them after `hydrate()` (which only
+// restores booleans) so function rules like `post.update` keep working.
+export function rulesFor(
   session: Session | null
 ): Rules<PermissionsDefinition> {
+  if (!session) {
+    return guestTemplate()
+  }
+
+  if (session.role === 'admin') {
+    return adminTemplate()
+  }
+
   return {
     post: {
-      create: !!session,
+      create: true,
       read: true,
-      // Guests have no `userId`: without the guard, `undefined === undefined`
-      // would let them update any post.
-      update: (post) => !!session && post?.authorId === session.userId,
-      delete: session?.role === 'admin',
+      update: (post) => post?.authorId === session.userId,
+      delete: false,
     },
   }
 }

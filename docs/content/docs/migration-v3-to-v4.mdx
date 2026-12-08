@@ -157,6 +157,10 @@ const canEdit = check('post.edit', post)
 
 Hydrated booleans can be checked before `isReady` is `true`, but still call `setup()` on the client to restore function rules and mark the instance ready. See [React](/docs/integrations/react), [Vue](/docs/integrations/vue), [Solid](/docs/integrations/solid), [Svelte](/docs/integrations/svelte) (new in v4).
 
+- `PermixHydrate` only hydrates until `setup()` runs. Once the instance is ready, a new `state` is ignored instead of replacing the rules from `setup()`, so you no longer need to re-run `setup()` with the state in its dependencies. Call `setup()` again when permissions change, such as on sign-in.
+- `<Check>` types `data` from the action at `path`: it is required for `required: true` actions and a type error for actions without a `type`.
+- `permix/svelte` no longer exports a standalone `Check`; use `createComponents(permix)`. Vue's `<Check>` `path` no longer accepts a callback (the prop is a string).
+
 ## 4. Hydration and ready state
 
 Serialization is unchanged: functions become `false` in JSON.
@@ -221,7 +225,8 @@ v3's adapter `setup(rules)` returned a request-scoped `{ check, dehydrate }`. v4
 +adminAction.use(permix.checkMiddleware('post.~all'))
 ```
 
-- `forbiddenError` becomes `onForbidden` on `createPermix({ onForbidden })`.
+- `forbiddenError` becomes `onForbidden` on `createPermix({ onForbidden })`. It receives the checked permission as `path` and the procedure path as `procedurePath`, and must throw or return the result of `next()`. Type its `ctx` (tRPC) or `context` (oRPC) with `createPermix<Definition, Context>()`.
+- `.contextKey('name')` returns a new, independent factory instead of changing the one you call it on. Hooks don't carry over, so register them on the returned factory.
 - The context value is a full instance (`check`, `dehydrate`, `setup`, `template`, …).
 
 See [tRPC](/docs/integrations/trpc) and [oRPC](/docs/integrations/orpc).
@@ -231,6 +236,7 @@ See [tRPC](/docs/integrations/trpc) and [oRPC](/docs/integrations/orpc).
 Update definitions and use dot paths in `checkMiddleware`. `setupMiddleware` takes rules or a callback:
 
 ```ts
+// Express
 app.use(permix.setupMiddleware({ post: { read: true } }))
 // or
 app.use(
@@ -240,11 +246,30 @@ app.use(
 )
 ```
 
+The callback argument and the registration differ per adapter:
+
+| Adapter | Register setup                                                    |
+| ------- | ----------------------------------------------------------------- |
+| Express | `app.use(permix.setupMiddleware(({ req, res }) => …))`            |
+| Hono    | `app.use(permix.setupMiddleware(({ c }) => …))`                   |
+| Fastify | `app.register(permix.setupMiddleware(({ request, reply }) => …))` |
+| Elysia  | `app.onBeforeHandle(permix.setupMiddleware(({ context }) => …))`  |
+| Node    | `permix.setupMiddleware(({ req, res }) => …)(req, res, next)`     |
+
+- Express and Node setup callbacks receive `{ req, res }` without `next`: Permix calls `next()` once the rules resolve.
+- Node passes every error to `next(error)`, as Express does: a missing setup, a throwing setup callback, rule or `onForbidden`.
+- `.contextKey('name')` returns a new, independent factory instead of changing the one you call it on. Hooks don't carry over, so register them on the returned factory.
+- Fastify resolves rules in `onRequest` by default; pass `{ hook: 'preValidation' }` or `{ hook: 'preHandler' }` as the second argument when auth is a route-level hook or rules need `request.body`.
+- Hono types `c` with your app's `Env` when you pass it: `createPermix<Definition, AppEnv>()` or `setupMiddleware<AppEnv>(...)`.
+- Elysia hooks also work as `onBeforeHandle({ as: 'scoped' }, ...)`, for setting Permix up in a plugin.
+
+See [Express](/docs/integrations/express), [Hono](/docs/integrations/hono), [Fastify](/docs/integrations/fastify), [Elysia](/docs/integrations/elysia) and [Node](/docs/integrations/node).
+
 For Web Standard `Request` / `Response` handlers, use [`permix/server`](/docs/integrations/server).
 
 ### Better Auth
 
-The v3 Better Auth plugin is removed: no `permixPlugin`, `permixClient`, `createPermix<Definition, Session>` or `/permix/permissions` endpoint. Resolve the session where your adapter sets up rules instead: `setupMiddleware` for most server adapters, `setupContext` for tRPC and oRPC, and `setup()` for `permix/next`. For Better Auth access control roles, `createRoleRules(ac, roles)` from `permix/better-auth` replaces `roleToRules()`. See [Better Auth](/docs/integrations/better-auth).
+The v3 Better Auth plugin is removed: no `permixPlugin`, `permixClient`, `createPermix<Definition, Session>` or `/permix/permissions` endpoint. Resolve the session where your adapter sets up rules instead: `setupMiddleware` for most server adapters, `setupContext` for tRPC and oRPC, and the rules function you pass to `createPermix(rules)` for `permix/next`. For Better Auth access control roles, `createRoleRules(ac, roles)` from `permix/better-auth` replaces `roleToRules()`. See [Better Auth](/docs/integrations/better-auth).
 
 ## 7. New packages
 

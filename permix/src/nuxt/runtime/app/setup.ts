@@ -1,9 +1,22 @@
 import { getRouteRules } from '#imports'
 
+import type { PermixRequestState } from '../server/utils'
 import type { PermixAppState } from './state'
 
-export interface PermixPayload {
-  context: unknown
+/**
+ * The context in the page payload and from the endpoint. `denied` when the
+ * server failed to resolve it (`server/permix.ts` threw).
+ */
+export type PermixPayload = { context: unknown } | { denied: true }
+
+/** Unwrap an endpoint response, rejecting a denied one. */
+export function readPayload(payload: PermixPayload): unknown {
+  if ('denied' in payload && payload.denied) {
+    throw new Error(
+      '[permix] The server failed to resolve the permission context (server/permix.ts), see the server logs.'
+    )
+  }
+  return (payload as { context: unknown }).context
 }
 
 function hasSharedRule(rules: Record<string, any> | undefined): boolean {
@@ -55,31 +68,43 @@ export async function setupOnServer(
     return
   }
 
-  let context: unknown
+  // Fail closed instead of failing every page: checks deny, protected pages
+  // get a 403, and the browser retries through the endpoint.
+  const request = event.context.$permix as PermixRequestState
+  const resolved = await request.tryContext()
+  if (!resolved) {
+    // Already logged by `tryContext()`.
+    state.fail(new Error('[permix] Resolving the request context failed.'))
+    nuxtApp.payload.permix = null
+    return
+  }
+
   try {
-    context = await event.context.$permix.context()
-    state.apply(context)
+    state.apply(resolved.context)
   } catch (error) {
-    // Fail closed instead of failing every page: checks deny, protected pages
-    // get a 403, and the browser retries through the endpoint.
     console.error(
-      '[permix] Resolving the context (server/permix.ts) or running the `shared/permix` rules with it failed, denying every check.',
+      '[permix] Running the `shared/permix` rules with the request context failed, denying every check.',
       error
     )
-    state.fail()
+    state.fail(error)
     nuxtApp.payload.permix = null
     return
   }
 
   state.visible.value = true
-  nuxtApp.payload.permix = { context } satisfies PermixPayload
+  nuxtApp.payload.permix = {
+    context: resolved.context,
+  } satisfies PermixPayload
 }
 
 /**
  * Browser: reuse the server's context, or load it for shared pages and SPAs.
  */
 export function setupOnClient(nuxtApp: any, state: PermixAppState): void {
-  const payload = nuxtApp.payload.permix as PermixPayload | null | undefined
+  const payload = nuxtApp.payload.permix as
+    | { context: unknown }
+    | null
+    | undefined
 
   if (payload && nuxtApp.payload.serverRendered) {
     // Server rendered this page for this user: same context, same markup.
@@ -90,7 +115,7 @@ export function setupOnClient(nuxtApp: any, state: PermixAppState): void {
         '[permix] Running the `shared/permix` rules with the server context failed, denying every check.',
         error
       )
-      state.fail()
+      state.fail(error)
     }
     state.visible.value = true
     return

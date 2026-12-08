@@ -1,6 +1,6 @@
 import { isServer, renderToString } from '@solidjs/web'
 import { createComponent } from 'solid-js'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { createComponents, PermixHydrate, PermixProvider, usePermix } from '.'
 import type { DehydratedState, ValidateDefinition } from '../core'
@@ -75,5 +75,15 @@ describe('permix solid ssr', () => {
       renderApp(permix, { post: { create: false, read: false } })
     ).toContain('cannot-create')
     expect(permix.getRules()).toBeNull()
+  })
+
+  it('does not subscribe to the shared instance on the server', () => {
+    const permix = createPermix<Definition>()
+    const subscribe = vi.spyOn(permix, 'subscribe')
+
+    renderApp(permix, { post: { create: true, read: false } })
+    renderApp(permix, { post: { create: true, read: false } })
+
+    expect(subscribe).not.toHaveBeenCalled()
   })
 })

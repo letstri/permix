@@ -1,4 +1,5 @@
 import type {
+  FunctionMiddlewareAfterServer,
   FunctionMiddlewareServerNextFn,
   FunctionServerResultWithContext,
 } from '@tanstack/react-start'
@@ -35,7 +36,8 @@ export interface MiddlewareContext {
 export interface PermixOptions<D extends Definition> {
   /**
    * Called when a `checkMiddleware` denies the request. By default a
-   * `PermixError` is thrown, which surfaces as a server error to the caller.
+   * `PermixForbiddenError` (with `status: 403`) is thrown, so the caller gets
+   * a `403` response.
    *
    * Throw a `redirect()` / `Response`, or your own error here to customise the
    * behaviour.
@@ -45,10 +47,37 @@ export interface PermixOptions<D extends Definition> {
   ) => MaybePromise<FunctionServerResultWithContext<any, any, any, any, any>>
 }
 
+/**
+ * The function middleware `checkMiddleware` returns. Use it in
+ * `createServerFn().middleware([...])` or
+ * `createStart({ functionMiddleware: [...] })`.
+ */
+// eslint-disable-next-line typescript/no-empty-object-type
+export type CheckMiddleware = FunctionMiddlewareAfterServer<
+  {},
+  unknown,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined
+>
+
+// eslint-disable-next-line typescript/no-empty-object-type
+type CheckMiddlewareResult = FunctionServerResultWithContext<
+  {},
+  unknown,
+  undefined,
+  undefined,
+  undefined
+>
+
 function buildPermix<D extends Definition>(
-  resolveKey: () => string | symbol,
-  options: PermixOptions<D> = {}
+  key: string,
+  options: PermixOptions<D>
 ) {
+  const resolveKey = () => key
+
   const adapter = createAdapter<
     D,
     Record<string | symbol, unknown> | null | undefined,
@@ -128,25 +157,28 @@ function buildPermix<D extends Definition>(
    *   .handler(() => { ... })
    * ```
    */
-  const checkMiddleware: (
-    ...args: CheckArgs<D>
-  ) => ReturnType<typeof createMiddleware> = (...args) =>
-    createMiddleware({ type: 'function' }).server(async ({ next, context }) => {
-      if (adapter.getOrThrow(context).check(...args)) {
-        return await next()
-      }
-
-      return await adapter.forbid(
-        args,
-        { next },
-        {
-          onForbidden: options.onForbidden,
-          fallback: () => {
-            throw new PermixForbiddenError()
-          },
+  function checkMiddleware(...args: CheckArgs<D>): CheckMiddleware {
+    return createMiddleware({ type: 'function' }).server(
+      async ({ next, context }): Promise<CheckMiddlewareResult> => {
+        if (adapter.getOrThrow(context).check(...args)) {
+          return await next()
         }
-      )
-    }) as unknown as ReturnType<typeof createMiddleware>
+
+        // `forbid` only resolves with a result `onForbidden` produced (from
+        // `next()`); everything else throws the default 403.
+        return (await adapter.forbid(
+          args,
+          { next },
+          {
+            onForbidden: options.onForbidden,
+            fallback: () => {
+              throw new PermixForbiddenError()
+            },
+          }
+        )) as CheckMiddlewareResult
+      }
+    )
+  }
 
   /**
    * Serialize the request's permission state for client hydration.
@@ -175,8 +207,9 @@ function buildPermix<D extends Definition>(
  * instance across global middleware, server routes, server functions, and the
  * router for the lifetime of each request.
  *
- * Use `.contextKey('name')` to set a custom context key (defaults to
- * `'__permix'`).
+ * Use `.contextKey('name')` to get a factory with a custom context key
+ * (defaults to `'__permix'`). It returns a new factory, so call it before
+ * registering hooks.
  *
  * @example
  * ```ts
@@ -215,21 +248,29 @@ function buildPermix<D extends Definition>(
  */
 export function createPermix<D extends Definition>(
   options: PermixOptions<D> = {}
-) {
-  let key: string = '__permix'
-  const permix = buildPermix<D>(() => key, options)
+): TanStackStartPermix<D> {
+  return createFactory('__permix', options)
+}
 
-  const instance = Object.assign(permix, {
-    contextKey(newKey: string) {
-      key = newKey
-      return instance
-    },
-  })
-
-  return instance
+function createFactory<D extends Definition>(
+  key: string,
+  options: PermixOptions<D>
+): TanStackStartPermix<D> {
+  return {
+    ...buildPermix<D>(key, options),
+    contextKey: (newKey) => createFactory(newKey, options),
+  }
 }
 
 /** Return type of {@link createPermix}. */
 export type TanStackStartPermix<D extends Definition> = ReturnType<
-  typeof createPermix<D>
->
+  typeof buildPermix<D>
+> & {
+  /**
+   * Returns a new, independent factory that stores the instance under
+   * `newKey`. The original factory keeps its key. Options carry over; hooks
+   * registered on the original do not, so call `.contextKey()` before
+   * registering hooks.
+   */
+  contextKey: (newKey: string) => TanStackStartPermix<D>
+}

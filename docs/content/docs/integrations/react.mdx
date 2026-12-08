@@ -38,6 +38,8 @@ export function usePermissions() {
 
 `usePermix` checks against the instance from the nearest `PermixProvider`; the `permix` argument only provides the types.
 
+`check()` throws `PermixNotReadyError` until the instance has rules from `setup()` or `hydrate()`, so gate on `isReady` (or render under `PermixHydrate`) before checking:
+
 ```tsx title="page.tsx"
 export default function Page() {
   const post = usePost()
@@ -69,31 +71,46 @@ export const { Check } = createComponents(permix)
 
 Pass `reverse` to render the children when the check fails.
 
+`data` follows the action's declaration: required for an action with `required: true`, optional for one with only a `type`, and not allowed for an action without a `type`.
+
+Like `check()`, `Check` throws `PermixNotReadyError` before `setup()` or `hydrate()` has run: it does not render `otherwise` while loading. Render it once `isReady` is `true` or inside `PermixHydrate`. See [Ready State](/docs/guide/ready).
+
 ## Hydration
 
 Wrap the app with `PermixHydrate` to restore server state, then call `setup()` on the client to restore function rules and mark the instance ready:
 
 ```tsx title="App.tsx"
-import { useEffect } from 'react'
+import { useLayoutEffect } from 'react'
 import type { DehydratedState } from 'permix'
 import { PermixHydrate, PermixProvider } from 'permix/react'
 import { permix } from './lib/permix'
 import { getClientRules } from './lib/permissions'
 
-function App({ dehydratedState }: { dehydratedState: DehydratedState<any> }) {
-  useEffect(() => {
+type Definition = typeof permix.$inferDefinition
+
+function App({
+  dehydratedState,
+}: {
+  dehydratedState: DehydratedState<Definition>
+}) {
+  // Hydrated rules are plain booleans: restore function rules and mark the instance ready
+  useLayoutEffect(() => {
     permix.setup(getClientRules())
   }, [])
 
   return (
     <PermixProvider permix={permix}>
-      <PermixHydrate state={dehydratedState}>
+      <PermixHydrate<Definition> state={dehydratedState}>
         <YourApp />
       </PermixHydrate>
     </PermixProvider>
   )
 }
 ```
+
+`PermixHydrate` only hydrates until `setup()` runs. A new `state` before that hydrates again, but once the instance is ready, rules from `setup()` win and `state` changes are ignored, so function rules are never replaced with booleans. To change permissions later, such as after sign-in, call `setup()` again with the new rules.
+
+The `PermixHydrate` type argument is optional; with it, `state` is checked against the definition.
 
 During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share rules. Read permissions through `usePermix` and `Check` there: a direct `permix.check()` on the module-level instance does not see the hydrated state on the server.
 

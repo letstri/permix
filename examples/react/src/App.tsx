@@ -24,25 +24,27 @@ function App() {
       <hr />
       My user is {user?.id ?? '...'}
       <hr />
-      {posts.map((post) => (
-        <div key={post.id}>
-          <h2>Post {post.id}</h2>
-          Can I edit the post where authorId is
-          {post.authorId}
-          ?
-          <br />
-          {check('post.edit', post) ? 'Yes' : 'No'}
-          <br />
-          <Check
-            path="post.edit"
-            data={post}
-            otherwise="I don't have permission to edit a post inside the Check component"
-          >
-            I can edit a post inside the Check component
-          </Check>
-          <hr />
-        </div>
-      ))}
+      {/* `check()` and `<Check>` throw until `setup()` runs, so wait for `isReady` */}
+      {isReady &&
+        posts.map((post) => (
+          <div key={post.id}>
+            <h2>Post {post.id}</h2>
+            Can I edit the post where authorId is
+            {post.authorId}
+            ?
+            <br />
+            {check('post.edit', post) ? 'Yes' : 'No'}
+            <br />
+            <Check
+              path="post.edit"
+              data={post}
+              otherwise="I don't have permission to edit a post inside the Check component"
+            >
+              I can edit a post inside the Check component
+            </Check>
+            <hr />
+          </div>
+        ))}
     </>
   )
 }

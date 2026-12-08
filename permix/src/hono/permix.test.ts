@@ -1,8 +1,10 @@
 import { Hono } from 'hono'
-import { describe, expect, it } from 'vitest'
+import { createMiddleware } from 'hono/factory'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import type { ValidateDefinition } from '../core'
 import { PermixNotFoundError } from '../core'
+import type { HonoPermix } from './permix'
 import { createPermix } from './permix'
 
 interface Post {
@@ -378,7 +380,7 @@ describe('adapter-level hooks', () => {
 describe('fail closed', () => {
   it('should respond with the default 403 when a custom onForbidden returns nothing', async () => {
     const permix = createPermix<PermissionsDefinition>({
-      onForbidden: () => undefined as unknown as Response,
+      onForbidden: () => undefined,
     })
     const app = new Hono()
     let handled = false
@@ -399,5 +401,159 @@ describe('fail closed', () => {
     expect(handled).toBe(false)
     expect(res.status).toBe(403)
     await expect(res.json()).resolves.toStrictEqual({ error: 'Forbidden' })
+  })
+})
+
+describe('onForbidden non-Response result', () => {
+  it('should respond with the default 403 when onForbidden returns null', async () => {
+    const permix = createPermix<PermissionsDefinition>({
+      // @ts-expect-error -- untyped callers can return anything
+      onForbidden: () => null,
+    })
+    const app = new Hono()
+    app.use(
+      permix.setupMiddleware({
+        post: { create: false, read: false, update: false },
+        user: { delete: false },
+      })
+    )
+    app.post('/posts', permix.checkMiddleware('post.create'), (c) =>
+      c.json({ success: true })
+    )
+
+    const res = await app.request('/posts', { method: 'POST' })
+
+    expect(res.status).toBe(403)
+    await expect(res.json()).resolves.toStrictEqual({ error: 'Forbidden' })
+  })
+})
+
+describe('contextKey typing', () => {
+  it('should keep the factory type and allow chaining', () => {
+    const permix: HonoPermix<PermissionsDefinition> =
+      createPermix<PermissionsDefinition>().contextKey('a').contextKey('b')
+
+    expect(permix.key).toBe('b')
+  })
+})
+
+describe('contextKey', () => {
+  it('should return a new independent factory', () => {
+    const base = createPermix<PermissionsDefinition>()
+    const a = base.contextKey('a')
+    const b = base.contextKey('b')
+
+    expect(a).not.toBe(b)
+    expect(a).not.toBe(base)
+    expect(a.key).toBe('a')
+    expect(b.key).toBe('b')
+    expect(base.key).toBeTypeOf('symbol')
+  })
+})
+
+describe('typed Env', () => {
+  interface AppEnv {
+    Variables: { user: { id: string } }
+  }
+
+  const auth = createMiddleware<AppEnv>(async (c, next) => {
+    c.set('user', { id: c.req.header('x-user') ?? '' })
+    await next()
+  })
+
+  it('should type `c` with an explicit Env on setupMiddleware', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+    const app = new Hono<AppEnv>()
+
+    app.use(auth)
+    app.use(
+      permix.setupMiddleware<AppEnv>(({ c }) => {
+        expectTypeOf(c.get('user').id).toEqualTypeOf<string>()
+        // @ts-expect-error not a declared variable
+        c.get('usr')
+        const isAdmin = c.get('user').id === 'admin'
+        return {
+          post: { create: isAdmin, read: true, update: isAdmin },
+          user: { delete: isAdmin },
+        }
+      })
+    )
+    app.post('/posts', permix.checkMiddleware<AppEnv>('post.create'), (c) =>
+      c.json({ id: c.get('user').id })
+    )
+
+    const allowed = await app.request('/posts', {
+      method: 'POST',
+      headers: { 'x-user': 'admin' },
+    })
+    expect(allowed.status).toBe(200)
+    await expect(allowed.json()).resolves.toStrictEqual({ id: 'admin' })
+
+    const denied = await app.request('/posts', {
+      method: 'POST',
+      headers: { 'x-user': 'guest' },
+    })
+    expect(denied.status).toBe(403)
+  })
+
+  it('should type `c` and onForbidden with an Env on createPermix', async () => {
+    const permix = createPermix<PermissionsDefinition, AppEnv>({
+      onForbidden: ({ c, path }) =>
+        c.json({ user: c.get('user').id, path }, 403),
+    })
+    const app = new Hono<AppEnv>()
+
+    app.use(auth)
+    app.use(
+      permix.setupMiddleware(({ c }) => {
+        // @ts-expect-error not a declared variable
+        c.get('usr')
+        return {
+          post: {
+            create: c.get('user').id === 'admin',
+            read: true,
+            update: false,
+          },
+          user: { delete: false },
+        }
+      })
+    )
+    app.post('/posts', permix.checkMiddleware('post.create'), (c) =>
+      c.json({ ok: true })
+    )
+
+    const res = await app.request('/posts', {
+      method: 'POST',
+      headers: { 'x-user': 'guest' },
+    })
+    expect(res.status).toBe(403)
+    await expect(res.json()).resolves.toStrictEqual({
+      user: 'guest',
+      path: 'post.create',
+    })
+  })
+
+  it('should leave `c` untyped without an Env (inference from app.use does not apply)', () => {
+    const permix = createPermix<PermissionsDefinition>()
+    const app = new Hono<AppEnv>()
+
+    app.use(
+      permix.setupMiddleware(({ c }) => {
+        expectTypeOf(c.get('usr')).toBeAny()
+        return {
+          post: { create: false, read: false, update: false },
+          user: { delete: false },
+        }
+      })
+    )
+  })
+
+  it('should keep contextKey factories typed with the Env', () => {
+    const permix: HonoPermix<PermissionsDefinition, AppEnv> = createPermix<
+      PermissionsDefinition,
+      AppEnv
+    >().contextKey('typed')
+
+    expect(permix.key).toBe('typed')
   })
 })

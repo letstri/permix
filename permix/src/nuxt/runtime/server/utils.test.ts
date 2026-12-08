@@ -66,6 +66,21 @@ describe('permix/nuxt server utils', () => {
     expect(mocks.resolveContext).toHaveBeenCalledOnce()
   })
 
+  it('runs a synchronously throwing resolver once per request', async () => {
+    const event = createEvent('alice')
+    mocks.resolveContext.mockImplementation(() => {
+      throw new Error('session store down')
+    })
+
+    await expect(getPermixContext(event as any)).rejects.toThrow(
+      'session store down'
+    )
+    await expect(getPermixContext(event as any)).rejects.toThrow(
+      'session store down'
+    )
+    expect(mocks.resolveContext).toHaveBeenCalledOnce()
+  })
+
   it('memoizes one instance per name and request', async () => {
     const event = createEvent('alice')
 
@@ -142,12 +157,39 @@ describe('permix/nuxt server utils', () => {
     error.mockRestore()
   })
 
-  it('rejects an unknown instance', async () => {
+  it('rejects an unknown instance instead of throwing', async () => {
+    let result: Promise<unknown> | undefined
+    expect(() => {
+      result = getPermix(createEvent('alice') as any, 'nope' as any)
+    }).not.toThrow()
+    await expect(result).rejects.toThrow('Unknown instance "nope"')
+  })
+
+  it('fails closed when the context resolver throws', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mocks.resolveContext.mockRejectedValue(new Error('session store down'))
+    const event = createEvent('alice')
+
+    const permix = await getPermix(event as any)
+    const flags = await getPermix(event as any, 'flags' as 'default')
+    expect(permix.isReady()).toBe(false)
+    expect(flags.isReady()).toBe(false)
     await expect(
-      Promise.resolve().then(() =>
-        getPermix(createEvent('alice') as any, 'nope' as any)
-      )
-    ).rejects.toThrow('Unknown instance "nope"')
+      requirePermission(event as any, 'post.create')
+    ).rejects.toMatchObject({ status: 403 })
+    // No context to return: `getPermixContext` rejects with the cause.
+    await expect(getPermixContext(event as any)).rejects.toThrow(
+      'session store down'
+    )
+
+    // Logged once per request, however many instances read it.
+    expect(error).toHaveBeenCalledOnce()
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining('server/permix.ts'),
+      expect.any(Error)
+    )
+    expect(mocks.resolveContext).toHaveBeenCalledOnce()
+    error.mockRestore()
   })
 
   it('reuses the state attached by the Nitro plugin', async () => {
@@ -177,9 +219,9 @@ describe('permix/nuxt server utils', () => {
     const { default: original } = instances as Record<string, unknown>
     delete (instances as Record<string, unknown>).default
     try {
-      await expect(
-        Promise.resolve().then(() => getPermix(createEvent('alice') as any))
-      ).rejects.toThrow('No default instance')
+      await expect(getPermix(createEvent('alice') as any)).rejects.toThrow(
+        'No default instance'
+      )
     } finally {
       ;(instances as Record<string, unknown>).default = original
     }
@@ -225,5 +267,16 @@ describe('permix/nuxt server runtime', () => {
       context: { userId: 'bob' },
     })
     expect(headers.get('cache-control')).toBe('private, no-store')
+  })
+
+  it('answers a denied payload instead of a 500 when the resolver throws', async () => {
+    const { default: handler } = await import('./handler')
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mocks.resolveContext.mockRejectedValueOnce(new Error('session store down'))
+
+    const event = { ...createEvent('alice'), node: { res: { setHeader() {} } } }
+    await expect(handler(event)).resolves.toStrictEqual({ denied: true })
+    expect(error).toHaveBeenCalledOnce()
+    error.mockRestore()
   })
 })

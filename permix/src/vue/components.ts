@@ -1,7 +1,16 @@
 import type { PropType, SetupContext, SlotsType, VNode } from 'vue'
-import { defineComponent, onUnmounted, watch } from 'vue'
+import { defineComponent, watch } from 'vue'
 
-import type { CheckArgs, Definition, DehydratedState, Permix } from '../core'
+import type {
+  CheckArgs,
+  CheckDataProps,
+  DataAtPath,
+  Definition,
+  DehydratedState,
+  Permix,
+  RulesPaths,
+  SpecialPath,
+} from '../core'
 import { createPermix } from '../core'
 import { usePermix } from './composables'
 import { providePermixContext, usePermixContext } from './context'
@@ -20,19 +29,22 @@ export const PermixProvider = defineComponent({
     },
   },
   setup(props, { slots }) {
-    const cleanup = providePermixContext(props.permix)
-
-    onUnmounted(cleanup)
+    providePermixContext(() => props.permix)
 
     return () => slots.default?.()
   },
 })
 
-export interface CheckProps<D extends Definition> {
-  path: CheckArgs<D>[0]
-  data?: CheckArgs<D>[1]
+/** A path `<Check>` accepts: an action path, or a `~any`/`~all` token. */
+export type CheckPath<D extends Definition> = RulesPaths<D> | SpecialPath<D>
+
+export type CheckProps<
+  D extends Definition,
+  P extends CheckPath<D> = CheckPath<D>,
+> = {
+  path: P
   reverse?: boolean
-}
+} & CheckDataProps<DataAtPath<D, P>>
 
 type CheckContext = SetupContext<
   any,
@@ -43,15 +55,17 @@ type CheckContext = SetupContext<
 >
 
 export interface PermixComponents<D extends Definition> {
-  Check: (
-    props: CheckProps<D>,
+  Check: <P extends CheckPath<D>>(
+    props: CheckProps<D, P>,
     context: CheckContext
   ) => VNode | VNode[] | undefined
 }
 
 /**
  * Restores dehydrated server permissions for the subtree. In the browser it
- * hydrates the provider's instance; during SSR it uses a render-local one.
+ * hydrates the provider's instance until `setup()` runs; after that, `state`
+ * changes are ignored and `setup()` owns the rules. During SSR it uses a
+ * render-local instance.
  *
  * @link https://permix.letstri.dev/docs/integrations/vue
  */
@@ -76,7 +90,12 @@ export const PermixHydrate = defineComponent({
     const context = usePermixContext()
 
     const hydrate = () => {
-      context.value.permix.hydrate(props.state)
+      const { permix } = context.value
+      // Rules from `setup()` win: once the instance is ready, a new `state`
+      // would only replace its function rules with dehydrated booleans.
+      if (!permix.isReady()) {
+        permix.hydrate(props.state)
+      }
     }
 
     hydrate()
@@ -89,11 +108,15 @@ export const PermixHydrate = defineComponent({
 export function createComponents<D extends Definition>(
   permix: Pick<Permix<D>, 'getRules' | 'check'>
 ): PermixComponents<D> {
-  function Check(props: CheckProps<D>, context: CheckContext) {
+  function Check<P extends CheckPath<D>>(
+    props: CheckProps<D, P>,
+    context: CheckContext
+  ) {
     const { check } = usePermix(permix)
+    const { data } = props as { data?: unknown }
 
     const hasPermission = check(
-      ...([props.path, props.data] as unknown as CheckArgs<D>)
+      ...([props.path, data] as unknown as CheckArgs<D>)
     )
     return props.reverse
       ? hasPermission

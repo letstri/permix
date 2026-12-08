@@ -31,7 +31,6 @@ function createNuxt(
       alias: {} as Record<string, string>,
       plugins: [] as any[],
       build: { transpile: [] as any[], templates: [] as any[] },
-      runtimeConfig: { public: {} as Record<string, any> },
       permix,
       ...extra,
     },
@@ -181,9 +180,12 @@ describe('permix/nuxt module', () => {
       'getPermixContext',
       'requirePermission',
     ])
-    expect(nuxt.options.runtimeConfig.public.permix).toStrictEqual({
-      endpoint: '/_permix',
-    })
+    expect(template('permix/config.mjs')).toBe(
+      'export const endpoint = "/_permix"'
+    )
+    expect(nuxt.options.alias['#permix/config']).toBe(
+      join(rootDir, '.nuxt/permix/config.mjs')
+    )
 
     const types: any = {}
     await callHook('nitro:prepare:types', types)
@@ -215,7 +217,9 @@ describe('permix/nuxt module', () => {
 
     const inline = createNuxt(rootDir, { endpoint: '/api/permix' })
     permixModule({ endpoint: '/x' }, inline.nuxt)
-    expect(inline.nuxt.options.runtimeConfig.public.permix.endpoint).toBe('/x')
+    expect(inline.template('permix/config.mjs')).toBe(
+      'export const endpoint = "/x"'
+    )
   })
 
   it('keeps the endpoint out of every cache, even under catch-all rules', async () => {

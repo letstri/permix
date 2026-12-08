@@ -17,7 +17,7 @@ export function getSessionForRole(role: DemoRole): Session | null {
   return SESSIONS[role] ?? null
 }
 
-function parseDemoRole(value: string | undefined): DemoRole {
+export function parseDemoRole(value: string | undefined): DemoRole {
   if (
     value === 'guest' ||
     value === 'alice' ||

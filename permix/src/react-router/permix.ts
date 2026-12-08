@@ -1,4 +1,8 @@
-import type { RouterContext, RouterContextProvider } from 'react-router'
+import type {
+  MiddlewareFunction,
+  RouterContext,
+  RouterContextProvider,
+} from 'react-router'
 import { createContext, data } from 'react-router'
 
 import type { Permix as PermixCore } from '../core'
@@ -26,17 +30,26 @@ export interface RouteArgs {
   context: PermixRouterContext
 }
 
+/**
+ * The arguments React Router passes to middleware: `request`, `url`,
+ * `pattern`, `params` and `context`.
+ */
+export type MiddlewareArgs = Parameters<MiddlewareFunction>[0]
+
 export interface PermixOptions<D extends Definition> {
   /**
    * Called when `checkMiddleware` or `checkOrThrow` denies a request. Throw a
    * `redirect()` or `data()` here to replace the default response.
    *
-   * It must throw synchronously: an `async` callback is a type error, and a
-   * returned promise throws a `PermixError` instead of being ignored. If it
+   * It must throw synchronously: an `async` callback (or one returning a
+   * promise) is a type error, and a promise returned anyway (from an `any`
+   * typed callback) throws a `PermixError` instead of being ignored. If it
    * returns without throwing, Permix still throws the default
    * `403 Forbidden` response, so a denied request never reaches the route.
    */
-  onForbidden?: (params: CheckContext<D> & RouteArgs) => undefined
+  // `void | undefined` (not plain `void`) so a function returning a promise
+  // is not assignable: only an exact `void` return type skips the check.
+  onForbidden?: (params: CheckContext<D> & RouteArgs) => void | undefined
 }
 
 function isThenable(value: unknown): value is PromiseLike<unknown> {
@@ -96,8 +109,8 @@ export function createPermix<D extends Definition>(
   // Synchronous on purpose: `checkOrThrow` must throw in the loader's own
   // stack, and an `onForbidden` redirect must not become a rejected promise.
   function deny(args: CheckArgs<D>, { request, context: c }: RouteArgs): never {
-    // Typed as `unknown`: the declared `undefined` return can't stop a cast or
-    // `any` callback from returning a promise at runtime.
+    // Typed as `unknown`: the declared return type can't stop a cast or `any`
+    // callback from returning a promise at runtime.
     const onForbidden:
       | ((params: CheckContext<D> & RouteArgs) => unknown)
       | undefined = options.onForbidden
@@ -124,6 +137,9 @@ export function createPermix<D extends Definition>(
    * you return and stores it in `context`. Add it to the root route's
    * `middleware` export so every route below can check permissions.
    *
+   * The callback receives React Router's middleware arguments (`request`,
+   * `context`, `params`, `url` and `pattern`).
+   *
    * @example
    * ```ts
    * export const middleware: Route.MiddlewareFunction[] = [
@@ -135,19 +151,15 @@ export function createPermix<D extends Definition>(
    * ```
    */
   function setupMiddleware(
-    callbackOrRules: ((args: RouteArgs) => MaybePromise<Rules<D>>) | Rules<D>
+    callbackOrRules:
+      | ((args: MiddlewareArgs) => MaybePromise<Rules<D>>)
+      | Rules<D>
   ) {
     return async <Result>(
-      { request, context: routerContext }: RouteArgs,
+      args: MiddlewareArgs,
       next: () => Promise<Result>
     ): Promise<Result> => {
-      routerContext.set(
-        context,
-        await adapter.setup(callbackOrRules, {
-          request,
-          context: routerContext,
-        })
-      )
+      args.context.set(context, await adapter.setup(callbackOrRules, args))
 
       return next()
     }

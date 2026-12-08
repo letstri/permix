@@ -1,22 +1,51 @@
-import type { Component, Snippet } from 'svelte'
+import type {
+  ComponentConstructorOptions,
+  ComponentInternals,
+  Snippet,
+  SvelteComponent,
+} from 'svelte'
 
-import type { DataAtPath, Definition, Permix, RulesPaths } from '../core'
+import type {
+  CheckDataProps,
+  DataAtPath,
+  Definition,
+  Permix,
+  RulesPaths,
+} from '../core'
 import Check from './Check.svelte'
 
-export interface CheckProps<D extends Definition, P extends RulesPaths<D>> {
+export type CheckProps<D extends Definition, P extends RulesPaths<D>> = {
   path: P
-  data?: DataAtPath<D, P>[0]
   reverse?: boolean
   children: Snippet
   otherwise?: Snippet
+} & CheckDataProps<DataAtPath<D, P>>
+
+/**
+ * `<Check>` bound to a definition and generic over `path`, so `data` is typed
+ * for the action at that path. The call signature is the Svelte 5 component
+ * shape; the construct signature is what svelte-check uses to infer `path`
+ * in markup (the same shape Svelte gives a component with `generics`).
+ */
+export interface CheckComponent<D extends Definition> {
+  <P extends RulesPaths<D>>(
+    this: void,
+    internals: ComponentInternals,
+    props: CheckProps<D, P>
+  ): Record<string, never>
+  new <P extends RulesPaths<D>>(
+    options: ComponentConstructorOptions<CheckProps<D, P>>
+  ): SvelteComponent<CheckProps<D, P>>
 }
 
 export interface PermixComponents<D extends Definition> {
-  Check: Component<CheckProps<D, RulesPaths<D>>>
+  Check: CheckComponent<D>
 }
 
 /**
- * Creates type-safe Permix components for Svelte bound to your instance.
+ * Creates type-safe Permix components for Svelte bound to your instance. Only
+ * its type is used; `<Check>` reads the instance from the nearest
+ * `<PermixProvider>`.
  *
  * @link https://permix.letstri.dev/docs/integrations/svelte
  */
@@ -25,6 +54,6 @@ export function createComponents<D extends Definition>(
   permix: Pick<Permix<D>, 'getRules' | 'check'>
 ): PermixComponents<D> {
   return {
-    Check,
+    Check: Check as unknown as CheckComponent<D>,
   }
 }

@@ -35,10 +35,6 @@ export type DrizzleDefinition<
   [K in DrizzleTableKeys<S>]: [...Actions]
 }
 
-export type ActionMap<Actions extends readonly string[]> = Partial<
-  Record<Actions[number], boolean>
->
-
 export interface CreateDrizzlePermixOptions<Actions extends readonly string[]> {
   /**
    * Override the actions generated for every table. Pass an `as const` tuple

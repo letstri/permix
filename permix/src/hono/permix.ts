@@ -1,4 +1,4 @@
-import type { Context, MiddlewareHandler } from 'hono'
+import type { Context, Env, MiddlewareHandler } from 'hono'
 import { createMiddleware } from 'hono/factory'
 
 import { createAdapter } from '../core/adapter'
@@ -7,18 +7,19 @@ import type { Definition } from '../core/definitions'
 import type { Rules } from '../core/permix'
 import type { MaybePromise } from '../utils'
 
-export interface MiddlewareContext {
-  c: Context
+export interface MiddlewareContext<E extends Env = any> {
+  c: Context<E>
 }
 
-export interface PermixOptions<D extends Definition> {
+export interface PermixOptions<D extends Definition, E extends Env = any> {
   /**
    * Called when a `checkMiddleware` denies the request. Defaults to a 403 JSON
-   * response of `{ error: 'Forbidden' }`.
+   * response of `{ error: 'Forbidden' }`, which is also sent when this
+   * returns anything other than a `Response`.
    */
   onForbidden?: (
-    params: CheckContext<D> & MiddlewareContext
-  ) => MaybePromise<Response>
+    params: CheckContext<D> & MiddlewareContext<E>
+  ) => MaybePromise<Response | undefined | void>
 }
 
 // Hono's TypeScript types for `c.get`/`c.set` only accept strings, but the
@@ -27,46 +28,53 @@ function keyToString(key: string | symbol): string {
   return key as string
 }
 
-function buildPermix<D extends Definition>(
-  resolveKey: () => string | symbol,
-  options: PermixOptions<D> = {}
+function buildPermix<D extends Definition, E extends Env>(
+  key: string | symbol,
+  options: PermixOptions<D, E>
 ) {
   const adapter = createAdapter<D, Context, string | symbol>(
-    resolveKey,
+    () => key,
     (c, key) => c.get(keyToString(key))
   )
 
-  function setupMiddleware(
+  /**
+   * Middleware that sets up the request-scoped instance. Pass your app's
+   * `Env` as the type argument (or to `createPermix`) to type `c`.
+   */
+  function setupMiddleware<ME extends Env = E>(
     callbackOrRules:
-      | ((context: MiddlewareContext) => MaybePromise<Rules<D>>)
+      | ((context: MiddlewareContext<ME>) => MaybePromise<Rules<D>>)
       | Rules<D>
-  ): MiddlewareHandler {
-    return createMiddleware(async (c, next) => {
-      c.set(
-        keyToString(resolveKey()),
-        await adapter.setup(callbackOrRules, { c })
-      )
+  ): MiddlewareHandler<ME> {
+    return createMiddleware<ME>(async (c, next) => {
+      const instance = await adapter.setup(callbackOrRules, { c })
+      // A typed `Env` narrows `c.set` to the app's declared variables.
+      const untyped: Context = c
+      untyped.set(keyToString(key), instance)
       await next()
     })
   }
 
-  const checkMiddleware: (...args: CheckArgs<D>) => MiddlewareHandler = (
-    ...args
-  ) =>
-    createMiddleware(async (c, next) => {
+  function checkMiddleware<ME extends Env = E>(
+    ...args: CheckArgs<D>
+  ): MiddlewareHandler<ME> {
+    return createMiddleware<ME>(async (c, next) => {
       if (!adapter.getOrThrow(c).check(...args)) {
         return await adapter.forbid(
           args,
-          { c },
+          // `onForbidden` is typed with the factory's `Env`.
+          { c: c as Context as Context<E> },
           {
             onForbidden: options.onForbidden,
             fallback: ({ c }) => c.json({ error: 'Forbidden' }, 403),
+            handled: (result) => result instanceof Response,
           }
         )
       }
 
       await next()
     })
+  }
 
   return adapter.expose({
     setupMiddleware,
@@ -80,8 +88,8 @@ function buildPermix<D extends Definition>(
 /**
  * Create a middleware factory that wires Permix into Hono routes.
  *
- * Use `.contextKey('name')` to set a custom context key (defaults to a unique
- * `Symbol('permix')`).
+ * `.contextKey('name')` returns a new factory with a custom context key
+ * (the default is a unique `Symbol('permix')` per factory).
  *
  * @example
  * ```ts
@@ -102,21 +110,31 @@ function buildPermix<D extends Definition>(
  *
  * @link https://permix.letstri.dev/docs/integrations/hono
  */
-export function createPermix<D extends Definition>(
-  options: PermixOptions<D> = {}
-) {
-  let key: string | symbol = Symbol('permix')
-  const permix = buildPermix<D>(() => key, options)
+export function createPermix<D extends Definition, E extends Env = any>(
+  options: PermixOptions<D, E> = {}
+): HonoPermix<D, E> {
+  return createFactory<D, E>(Symbol('permix'), options)
+}
 
-  return Object.assign(permix, {
-    contextKey(newKey: string | symbol) {
-      key = newKey
-      return permix
-    },
+function createFactory<D extends Definition, E extends Env>(
+  key: string | symbol,
+  options: PermixOptions<D, E>
+): HonoPermix<D, E> {
+  return Object.assign(buildPermix<D, E>(key, options), {
+    contextKey: (newKey: string | symbol) =>
+      createFactory<D, E>(newKey, options),
   })
 }
 
 /** Return type of {@link createPermix}. */
-export type HonoPermix<D extends Definition> = ReturnType<
-  typeof createPermix<D>
->
+export type HonoPermix<D extends Definition, E extends Env = any> = ReturnType<
+  typeof buildPermix<D, E>
+> & {
+  /**
+   * Return a new, independent factory (same options) that stores the
+   * request-scoped instance under `newKey`. This factory keeps its own key.
+   * Hooks are not shared between the two, so call `.contextKey()` first and
+   * register hooks on the factory it returns.
+   */
+  contextKey: (newKey: string | symbol) => HonoPermix<D, E>
+}

@@ -23,18 +23,21 @@
 	My user is
 	{user.current?.id ?? '...'}
 	<hr />
-	{#each posts as post (post.id)}
-		<div>
-			<h2>Post {post.id}</h2>
-			Can I edit the post where authorId is {post.authorId}?<br />
-			{permissions.check('post.edit', post) ? 'Yes' : 'No'}<br />
-			<Check path="post.edit" data={post}>
-				I can edit a post inside the Check component
-				{#snippet otherwise()}
-					I don't have permission to edit a post inside the Check component
-				{/snippet}
-			</Check>
-			<hr />
-		</div>
-	{/each}
+	<!-- `check()` and `<Check>` throw until `setup()` runs, so wait for `isReady` -->
+	{#if permissions.isReady}
+		{#each posts as post (post.id)}
+			<div>
+				<h2>Post {post.id}</h2>
+				Can I edit the post where authorId is {post.authorId}?<br />
+				{permissions.check('post.edit', post) ? 'Yes' : 'No'}<br />
+				<Check path="post.edit" data={post}>
+					I can edit a post inside the Check component
+					{#snippet otherwise()}
+						I don't have permission to edit a post inside the Check component
+					{/snippet}
+				</Check>
+				<hr />
+			</div>
+		{/each}
+	{/if}
 </div>

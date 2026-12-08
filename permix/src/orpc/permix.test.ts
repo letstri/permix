@@ -1,9 +1,10 @@
 import { ORPCError, os } from '@orpc/server'
 import { RPCHandler } from '@orpc/server/fetch'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 import { z } from 'zod'
 
 import type { ValidateDefinition } from '../core'
+import type { OrpcPermix } from './permix'
 import { createPermix } from './permix'
 
 interface Context {
@@ -410,5 +411,226 @@ describe(createPermix, () => {
 
     // @ts-expect-error using guest's checkMiddleware without guest's setupContext
     withAdmin.use(guest.checkMiddleware('post.create'))
+  })
+})
+
+describe('onForbidden results', () => {
+  const orpcPermix = os.$context<Context>()
+  const denied = {
+    post: { create: false, read: false, update: false },
+    user: { delete: false },
+  }
+
+  async function call(options: Parameters<typeof createPermix<Def>>[0]) {
+    const permix = createPermix<Def>(options)
+    let reached = false
+    const router = orpcPermix.router({
+      createPost: orpcPermix
+        .use(({ next }) => next({ context: permix.setupContext(denied) }))
+        .use(permix.checkMiddleware('post.create'))
+        .handler(() => {
+          reached = true
+          return { success: true }
+        }),
+    })
+    const { response } = await new RPCHandler(router).handle(
+      createRequest('/createPost'),
+      { context: { user: { id: '1' } } }
+    )
+    return { status: response?.status, reached }
+  }
+
+  it('should respond 403 by default', async () => {
+    await expect(call({})).resolves.toStrictEqual({
+      status: 403,
+      reached: false,
+    })
+  })
+
+  it('should fall back to 403 when onForbidden returns a plain value', async () => {
+    await expect(
+      call({
+        // @ts-expect-error only the result of `next()` is a valid return value
+        onForbidden: () => ({ blocked: true }),
+      })
+    ).resolves.toStrictEqual({ status: 403, reached: false })
+  })
+
+  it('should fall back to 403 when onForbidden returns undefined', async () => {
+    await expect(call({ onForbidden: () => undefined })).resolves.toStrictEqual(
+      { status: 403, reached: false }
+    )
+  })
+
+  it('should let the request through when onForbidden returns next()', async () => {
+    await expect(
+      call({ onForbidden: ({ next }) => next() })
+    ).resolves.toStrictEqual({ status: 200, reached: true })
+  })
+})
+
+describe('contextKey', () => {
+  const orpcPermix = os.$context<Context>()
+  const rules = {
+    post: { create: true, read: true, update: true },
+    user: { delete: true },
+  }
+
+  it('should return independent factories', async () => {
+    const base = createPermix<Def>()
+    const a = base.contextKey('a')
+    const b = base.contextKey('b')
+
+    expect(base.key).toBe('permix')
+    expect(a.key).toBe('a')
+    expect(b.key).toBe('b')
+    expectTypeOf(a).toEqualTypeOf<OrpcPermix<Def, 'a'>>()
+    expectTypeOf(b).toEqualTypeOf<OrpcPermix<Def, 'b'>>()
+
+    const router = orpcPermix.router({
+      viaA: orpcPermix
+        .use(({ next }) => next({ context: a.setupContext(rules) }))
+        .use(a.checkMiddleware('post.create'))
+        .handler(({ context }) => context.a.check('post.create')),
+      viaB: orpcPermix
+        .use(({ next }) => next({ context: b.setupContext(rules) }))
+        .use(b.checkMiddleware('post.create'))
+        .handler(({ context }) => context.b.check('post.create')),
+      viaBase: orpcPermix
+        .use(({ next }) => next({ context: base.setupContext(rules) }))
+        .use(base.checkMiddleware('post.create'))
+        .handler(({ context }) => context.permix.check('post.create')),
+    })
+
+    const handler = new RPCHandler(router)
+    const bodies = await Promise.all(
+      ['/viaA', '/viaB', '/viaBase'].map(async (path) => {
+        const { response } = await handler.handle(createRequest(path), {
+          context: { user: { id: '1' } },
+        })
+        return response?.json()
+      })
+    )
+    expect(bodies).toStrictEqual([
+      { json: true },
+      { json: true },
+      { json: true },
+    ])
+  })
+
+  it('should not share hooks between derived factories', async () => {
+    const base = createPermix<Def>()
+    const custom = base.contextKey('custom')
+    const baseChecks: unknown[] = []
+    const customChecks: unknown[] = []
+    base.hook('check', ({ path }) => {
+      baseChecks.push(path)
+    })
+    custom.hook('check', ({ path }) => {
+      customChecks.push(path)
+    })
+
+    const router = orpcPermix.router({
+      run: orpcPermix
+        .use(({ next }) => next({ context: custom.setupContext(rules) }))
+        .use(custom.checkMiddleware('post.read'))
+        .handler(() => true),
+    })
+
+    await new RPCHandler(router).handle(createRequest('/run'), {
+      context: { user: { id: '1' } },
+    })
+    expect(customChecks).toStrictEqual(['post.read'])
+    expect(baseChecks).toStrictEqual([])
+  })
+
+  it('should type a custom-key factory', () => {
+    const custom: OrpcPermix<Def, 'custom'> =
+      createPermix<Def>().contextKey('custom')
+
+    orpcPermix
+      .use(({ next }) => next({ context: custom.setupContext(rules) }))
+      .use(custom.checkMiddleware('post.read'))
+      .handler(({ context }) => {
+        expectTypeOf(context.custom.check('post.read')).toEqualTypeOf<boolean>()
+        // @ts-expect-error the instance is stored under `custom`
+        return context.permix
+      })
+  })
+})
+
+describe('onForbidden params', () => {
+  interface Meta {
+    feature?: string
+  }
+
+  const orpcPermix = os.$context<Context>().$meta<Meta>({})
+  const denied = {
+    post: { create: false, read: false, update: false },
+    user: { delete: false },
+  }
+
+  it('should pass the procedure path, the permission path and typed options', async () => {
+    let received: unknown
+    const permix = createPermix<Def, Context & { guard: unknown }, Meta>({
+      onForbidden: (params) => {
+        expectTypeOf(params.context.user.id).toEqualTypeOf<string>()
+        expectTypeOf(params.procedurePath).toEqualTypeOf<readonly string[]>()
+        expectTypeOf(params.input).toEqualTypeOf<unknown>()
+        expectTypeOf(params.signal).toEqualTypeOf<AbortSignal | undefined>()
+        expectTypeOf(params.procedure['~orpc'].meta).toEqualTypeOf<Meta>()
+
+        received = {
+          path: params.path,
+          data: params.data,
+          procedurePath: params.procedurePath,
+          input: params.input,
+          meta: params.procedure['~orpc'].meta,
+          userId: params.context.user.id,
+          hasGuard: params.context.guard !== undefined,
+        }
+      },
+    }).contextKey('guard')
+
+    const router = orpcPermix.router({
+      posts: {
+        create: orpcPermix
+          .meta({ feature: 'posts' })
+          .input(z.object({ title: z.string() }))
+          .use(({ next }) => next({ context: permix.setupContext(denied) }))
+          .use(permix.checkMiddleware('post.create'))
+          .handler(() => true),
+      },
+    })
+
+    const { response } = await new RPCHandler(router).handle(
+      createRequest('/posts/create', { json: { title: 'Hello' } }),
+      { context: { user: { id: '1' } } }
+    )
+    expect(response?.status).toBe(403)
+
+    expect(received).toStrictEqual({
+      path: 'post.create',
+      data: undefined,
+      procedurePath: ['posts', 'create'],
+      input: { title: 'Hello' },
+      meta: { feature: 'posts' },
+      userId: '1',
+      hasGuard: true,
+    })
+  })
+
+  it('should type next() and reject async non-next results', () => {
+    createPermix<Def>({
+      onForbidden: async ({ next }) => {
+        const result = await next()
+        expectTypeOf(result.output).toEqualTypeOf<unknown>()
+        return result
+      },
+    })
+    createPermix<Def>({
+      // @ts-expect-error only the result of `next()` is a valid return value
+      onForbidden: async () => 'nope',
+    })
   })
 })

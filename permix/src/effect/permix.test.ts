@@ -1,8 +1,9 @@
 import { Cause, Context, Effect, Exit } from 'effect'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
-import type { Permix, ValidateDefinition } from '../core'
+import type { ValidateDefinition } from '../core'
 import { PermixNotReadyError, PermixRuleNotDefinedError } from '../core'
+import type { PermixCheckError, PermixService } from './permix'
 import { createPermix } from './permix'
 
 interface Post {
@@ -18,6 +19,13 @@ type PermissionsDefinition = ValidateDefinition<{
 type PostWithData = ValidateDefinition<{
   post: [{ name: 'create'; type: Post }]
 }>
+
+function causeOf<A, E>(exit: Exit.Exit<A, E>): Cause.Cause<E> {
+  if (Exit.isSuccess(exit)) {
+    throw new Error('Expected the program to fail')
+  }
+  return exit.cause
+}
 
 describe(createPermix, () => {
   it('should allow access when permission is granted', async () => {
@@ -232,8 +240,8 @@ describe(createPermix, () => {
   })
 
   it('should let two instances with different ids coexist', async () => {
-    const admin = createPermix<PermissionsDefinition>({ id: 'admin' })
-    const guest = createPermix<PermissionsDefinition>({ id: 'guest' })
+    const admin = createPermix<PermissionsDefinition, 'admin'>({ id: 'admin' })
+    const guest = createPermix<PermissionsDefinition, 'guest'>({ id: 'guest' })
 
     const program = Effect.gen(function* program() {
       return {
@@ -361,21 +369,17 @@ describe(createPermix, () => {
     expect(result).toBe(true)
   })
 
-  it('should type the error channel of hydrate as PermixNotReadyError', () => {
+  it('should type the error channel of hydrate as never', () => {
     const permix = createPermix<PermissionsDefinition>()
 
-    const flipped = Effect.flip(
-      permix
-        .hydrate({
-          post: { create: true, read: false, update: false },
-          user: { delete: false },
-        })
-        .pipe(Effect.provide(permix.layer()))
-    )
+    const hydrated = permix
+      .hydrate({
+        post: { create: true, read: false, update: false },
+        user: { delete: false },
+      })
+      .pipe(Effect.provide(permix.layer()))
 
-    expectTypeOf(flipped).toMatchTypeOf<
-      Effect.Effect<PermixNotReadyError, void>
-    >()
+    expectTypeOf(hydrated).toEqualTypeOf<Effect.Effect<void>>()
   })
 
   it('should surface PermixNotReadyError when dehydrate is called before setup', async () => {
@@ -436,7 +440,7 @@ describe(createPermix, () => {
 
     expect(result).toBe(true)
     expectTypeOf(permix.checkOrDie('post.create')).toEqualTypeOf<
-      Effect.Effect<boolean, never, Permix<PermissionsDefinition>>
+      Effect.Effect<boolean, never, PermixService<PermissionsDefinition>>
     >()
   })
 
@@ -471,5 +475,194 @@ describe(createPermix, () => {
     await Effect.runPromise(program.pipe(Effect.provide(permix.layer())))
 
     expect(called).toBe(1)
+  })
+
+  it('should turn a throwing rule callback into a defect, not a failure', async () => {
+    const permix = createPermix<PostWithData>()
+    const boom = new Error('boom')
+
+    const program = permix.check('post.create', { id: 'a', authorId: '1' })
+
+    expectTypeOf(program).toEqualTypeOf<
+      Effect.Effect<boolean, PermixCheckError, PermixService<PostWithData>>
+    >()
+
+    const exit = await Effect.runPromiseExit(
+      program.pipe(
+        Effect.provide(
+          permix.layer({
+            post: {
+              create: () => {
+                throw boom
+              },
+            },
+          })
+        )
+      )
+    )
+
+    const cause = causeOf(exit)
+    expect(Cause.hasDies(cause)).toBe(true)
+    expect(Cause.hasFails(cause)).toBe(false)
+    expect(Cause.squash(cause)).toBe(boom)
+  })
+
+  it('should turn a throwing hook into a defect', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+    const boom = new Error('boom')
+
+    const program = Effect.gen(function* program() {
+      yield* permix.hook('check', () => {
+        throw boom
+      })
+      return yield* permix.check('post.create')
+    })
+
+    const exit = await Effect.runPromiseExit(
+      program.pipe(
+        Effect.provide(
+          permix.layer({
+            post: { create: true, read: true, update: true },
+            user: { delete: true },
+          })
+        )
+      )
+    )
+
+    const cause = causeOf(exit)
+    expect(Cause.hasDies(cause)).toBe(true)
+    expect(Cause.hasFails(cause)).toBe(false)
+    expect(Cause.squash(cause)).toBe(boom)
+  })
+
+  it('should keep an unknown rule path as a typed failure', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+
+    const exit = await Effect.runPromiseExit(
+      // @ts-expect-error -- unknown paths must fail at runtime
+      permix.check('nonexistent.create').pipe(
+        Effect.provide(
+          permix.layer({
+            post: { create: true, read: false, update: false },
+            user: { delete: false },
+          })
+        )
+      )
+    )
+
+    const cause = causeOf(exit)
+    expect(Cause.hasFails(cause)).toBe(true)
+    expect(Cause.hasDies(cause)).toBe(false)
+    expect(Cause.squash(cause)).toBeInstanceOf(PermixRuleNotDefinedError)
+  })
+
+  it('should recover from a missing rule with catchTag', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+
+    const program = permix.check('post.create').pipe(
+      Effect.catchTag('PermixRuleNotDefinedError', () => Effect.succeed(false)),
+      Effect.catchTag('PermixNotReadyError', () => Effect.succeed(false))
+    )
+
+    expectTypeOf(program).toEqualTypeOf<
+      Effect.Effect<boolean, never, PermixService<PermissionsDefinition>>
+    >()
+
+    const notReady = await Effect.runPromise(
+      program.pipe(Effect.provide(permix.layer()))
+    )
+
+    expect(notReady).toBe(false)
+
+    const path = await Effect.runPromise(
+      Effect.flip(
+        // @ts-expect-error -- unknown paths must fail at runtime
+        permix.check('nonexistent.create').pipe(
+          Effect.map(() => ''),
+          Effect.catchTag('PermixRuleNotDefinedError', (error) =>
+            Effect.fail(error.path)
+          ),
+          Effect.provide(
+            permix.layer({
+              post: { create: true, read: false, update: false },
+              user: { delete: false },
+            })
+          )
+        )
+      )
+    )
+
+    expect(path).toBe('nonexistent.create')
+  })
+
+  it('should require a layer per literal id at compile time', async () => {
+    const admin = createPermix<PermissionsDefinition, 'admin'>({ id: 'admin' })
+    const guest = createPermix<PermissionsDefinition, 'guest'>({ id: 'guest' })
+
+    const program = Effect.gen(function* program() {
+      return {
+        admin: yield* admin.check('post.create'),
+        guest: yield* guest.check('post.create'),
+      }
+    })
+
+    const adminOnly = program.pipe(
+      Effect.provide(
+        admin.layer({
+          post: { create: true, read: true, update: true },
+          user: { delete: true },
+        })
+      )
+    )
+
+    expectTypeOf(adminOnly).toEqualTypeOf<
+      Effect.Effect<
+        { admin: boolean; guest: boolean },
+        PermixCheckError,
+        PermixService<PermissionsDefinition, 'guest'>
+      >
+    >()
+
+    // @ts-expect-error -- the guest layer is missing
+    const exit = await Effect.runPromiseExit(adminOnly)
+
+    expect(Exit.isFailure(exit)).toBe(true)
+  })
+
+  it('should not let an unbranded layer satisfy a branded instance', () => {
+    const branded = createPermix<PermissionsDefinition, 'admin'>({
+      id: 'admin',
+    })
+    const unbranded = createPermix<PermissionsDefinition>()
+
+    const provided = branded
+      .check('post.create')
+      .pipe(Effect.provide(unbranded.layer()))
+
+    expectTypeOf(provided).toEqualTypeOf<
+      Effect.Effect<
+        boolean,
+        PermixCheckError,
+        PermixService<PermissionsDefinition, 'admin'>
+      >
+    >()
+  })
+
+  it('should require the runtime id when a literal id type is given', () => {
+    // @ts-expect-error -- a literal id type needs the matching runtime id
+    createPermix<PermissionsDefinition, 'admin'>()
+    // @ts-expect-error -- the runtime id must match the literal id type
+    createPermix<PermissionsDefinition, 'admin'>({ id: 'guest' })
+
+    expect(
+      createPermix<PermissionsDefinition, 'admin'>({ id: 'admin' }).id
+    ).toBe('admin')
+  })
+
+  it('should expose a _tag on Permix errors', () => {
+    expect(new PermixNotReadyError()._tag).toBe('PermixNotReadyError')
+    expect(new PermixRuleNotDefinedError('a.b')._tag).toBe(
+      'PermixRuleNotDefinedError'
+    )
   })
 })

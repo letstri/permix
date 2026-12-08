@@ -190,6 +190,7 @@
     "effect": "^4.2.1",
     "effect-v3": "npm:effect@^3.22.6",
     "fastify": "^5.12.8",
+    "fastify-plugin": "^5.1.0",
     "happy-dom": "^21.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -211,7 +212,6 @@
   },
   "peerDependencies": {
     "@nestjs/common": ">=10",
-    "@nestjs/core": ">=10",
     "@orpc/server": ">=1",
     "@solidjs/web": ">=2",
     "@tanstack/react-start": ">=1",
@@ -220,7 +220,7 @@
     "effect": ">=3",
     "elysia": ">=1",
     "express": ">=4",
-    "fastify": ">=5",
+    "fastify": ">=5.3.0",
     "fastify-plugin": ">=5",
     "hono": ">=4",
     "next": ">=14",
@@ -234,9 +234,6 @@
   },
   "peerDependenciesMeta": {
     "@nestjs/common": {
-      "optional": true
-    },
-    "@nestjs/core": {
       "optional": true
     },
     "@orpc/server": {

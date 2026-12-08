@@ -1,6 +1,7 @@
 import { render, waitFor } from '@testing-library/svelte'
 import { describe, expect, it } from 'vitest'
 
+import type { ValidateDefinition } from '../core'
 import { createPermix } from '../core'
 import HookApp from './__fixtures__/HookApp.svelte'
 import HookConsumer from './__fixtures__/HookConsumer.svelte'
@@ -100,5 +101,27 @@ describe('permix svelte', () => {
     }>()
 
     expect(() => render(HookConsumer, { props: { permix } })).toThrow()
+  })
+
+  it('should follow a swapped permix instance on the provider', async () => {
+    type D = ValidateDefinition<{
+      post: [{ name: 'create'; type: { id: string } }, 'read']
+    }>
+    const first = createPermix<D>({ post: { create: false, read: false } })
+    const second = createPermix<D>({ post: { create: true, read: true } })
+
+    const { getByTestId, rerender } = render(HookApp, {
+      props: { permix: first },
+    })
+    expect(getByTestId('read')).toHaveTextContent('false')
+
+    await rerender({ permix: second })
+    expect(getByTestId('read')).toHaveTextContent('true')
+
+    first.setup({ post: { create: true, read: true } })
+    second.setup({ post: { create: false, read: false } })
+    await waitFor(() => {
+      expect(getByTestId('read')).toHaveTextContent('false')
+    })
   })
 })

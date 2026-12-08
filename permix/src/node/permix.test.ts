@@ -368,3 +368,205 @@ describe('key exposure', () => {
     expect(permix.key).toBeTypeOf('symbol')
   })
 })
+
+describe('async next and sent responses', () => {
+  const allowed = {
+    post: { create: true, read: true, update: true },
+    user: { delete: true },
+  }
+
+  it('should await an async next', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+    const req = createMockRequest()
+    const res = createMockResponse()
+    let done = false
+
+    await permix.setupMiddleware(allowed)(req, res, async () => {})
+    await permix.checkMiddleware('post.read')(req, res, async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      done = true
+    })
+
+    expect(done).toBe(true)
+  })
+
+  it('should only end the response when headers were already sent', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+    const req = createMockRequest()
+    const res = createMockResponse()
+    Object.defineProperty(res, 'headersSent', { value: true })
+
+    await permix.setupMiddleware({
+      ...allowed,
+      post: { ...allowed.post, read: false },
+    })(req, res, () => {})
+    await permix.checkMiddleware('post.read')(req, res, createMockNext())
+
+    expect(res.setHeader).not.toHaveBeenCalled()
+    expect(res.end).toHaveBeenCalledWith()
+  })
+})
+
+describe('contextKey', () => {
+  it('should return a new independent factory', () => {
+    const base = createPermix<PermissionsDefinition>()
+    const a = base.contextKey('a')
+    const b = base.contextKey('b')
+
+    expect(a).not.toBe(b)
+    expect(a).not.toBe(base)
+    expect(a.key).toBe('a')
+    expect(b.key).toBe('b')
+    expect(base.key).toBeTypeOf('symbol')
+  })
+})
+
+describe('error handling', () => {
+  const denied = {
+    post: { create: false, read: false, update: false },
+    user: { delete: false },
+  }
+
+  it('should not pass next to the setup callback', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+    const next = createMockNext()
+
+    await permix.setupMiddleware((context) => {
+      // @ts-expect-error setup callbacks do not receive `next`
+      expect(context.next).toBeUndefined()
+      return denied
+    })(createMockRequest(), createMockResponse(), next)
+
+    expect(next).toHaveBeenCalledOnce()
+    expect(next).toHaveBeenCalledWith()
+  })
+
+  it.each([
+    [
+      'throws',
+      () => {
+        throw new Error('boom')
+      },
+    ],
+    ['rejects', () => Promise.reject(new Error('boom'))],
+  ])('should pass a setup callback that %s to next(err)', async (_, cb) => {
+    const permix = createPermix<PermissionsDefinition>()
+    const next = createMockNext()
+
+    await expect(
+      permix.setupMiddleware(cb)(
+        createMockRequest(),
+        createMockResponse(),
+        next
+      )
+    ).resolves.toBeUndefined()
+
+    expect(next).toHaveBeenCalledOnce()
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'boom' })
+    )
+  })
+
+  it('should pass a throwing rule to next(err)', async () => {
+    const permix = createPermix<PostWithData>()
+    const req = createMockRequest()
+    const res = createMockResponse()
+
+    await permix.setupMiddleware({
+      post: {
+        create: () => {
+          throw new Error('rule failed')
+        },
+      },
+    })(req, res, () => {})
+
+    const next = createMockNext()
+    await expect(
+      permix.checkMiddleware('post.create', { id: '1', authorId: '1' })(
+        req,
+        res,
+        next
+      )
+    ).resolves.toBeUndefined()
+
+    expect(next).toHaveBeenCalledOnce()
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'rule failed' })
+    )
+  })
+
+  it.each([
+    [
+      'throws',
+      () => {
+        throw new Error('forbidden failed')
+      },
+    ],
+    ['rejects', () => Promise.reject(new Error('forbidden failed'))],
+  ])('should pass an onForbidden that %s to next(err)', async (_, cb) => {
+    const permix = createPermix<PermissionsDefinition>({ onForbidden: cb })
+    const req = createMockRequest()
+    const res = createMockResponse()
+
+    await permix.setupMiddleware(denied)(req, res, () => {})
+
+    const next = createMockNext()
+    await expect(
+      permix.checkMiddleware('post.read')(req, res, next)
+    ).resolves.toBeUndefined()
+
+    expect(next).toHaveBeenCalledOnce()
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'forbidden failed' })
+    )
+    expect(res.end).not.toHaveBeenCalled()
+  })
+
+  it('should call next once when onForbidden calls next(err) and then throws', async () => {
+    const permix = createPermix<PermissionsDefinition>({
+      onForbidden: ({ next }) => {
+        next(new Error('forwarded'))
+        throw new Error('after next')
+      },
+    })
+    const req = createMockRequest()
+    const res = createMockResponse()
+
+    await permix.setupMiddleware(denied)(req, res, () => {})
+
+    const next = createMockNext()
+    await expect(
+      permix.checkMiddleware('post.read')(req, res, next)
+    ).rejects.toThrow('after next')
+
+    expect(next).toHaveBeenCalledOnce()
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'forwarded' })
+    )
+  })
+
+  it('should not re-forward errors thrown by next itself', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+    const req = createMockRequest()
+    const res = createMockResponse()
+    const downstream = vi.fn(async (error?: unknown) => {
+      if (!error) {
+        throw new Error('downstream')
+      }
+    })
+
+    await expect(
+      permix.setupMiddleware({
+        post: { create: true, read: true, update: true },
+        user: { delete: true },
+      })(req, res, downstream)
+    ).rejects.toThrow('downstream')
+    expect(downstream).toHaveBeenCalledOnce()
+
+    downstream.mockClear()
+    await expect(
+      permix.checkMiddleware('post.read')(req, res, downstream)
+    ).rejects.toThrow('downstream')
+    expect(downstream).toHaveBeenCalledOnce()
+  })
+})

@@ -7,6 +7,7 @@ import { useLayoutEffect, useState } from 'react'
 
 import type { Session } from '@/lib/auth'
 import type { PermissionsDefinition } from '@/lib/permix'
+import { rulesFor } from '@/lib/permix'
 
 function ClientRulesSetup({
   permix,
@@ -18,16 +19,9 @@ function ClientRulesSetup({
   children: React.ReactNode
 }) {
   useLayoutEffect(() => {
-    permix.setup({
-      post: {
-        create: !!session,
-        read: true,
-        // Guests have no `userId`: without the guard, `undefined === undefined`
-        // would let them update any post.
-        update: (post) => !!session && post?.authorId === session.userId,
-        delete: session?.role === 'admin',
-      },
-    })
+    // Same rules as the server (`lib/permix.server.ts`), with function rules
+    // that the dehydrated state can't carry.
+    permix.setup(rulesFor(session))
   }, [permix, session])
 
   return children

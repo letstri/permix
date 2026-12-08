@@ -1,4 +1,5 @@
 import Fastify from 'fastify'
+import type { FastifyRequest } from 'fastify'
 import { describe, expect, it } from 'vitest'
 
 import type { ValidateDefinition } from '../core'
@@ -408,5 +409,197 @@ describe('key exposure', () => {
 
     expect(response.statusCode).toBe(403)
     expect(response.json()).toStrictEqual({ error: 'Forbidden' })
+  })
+})
+
+describe('denied requests with async onSend hooks', () => {
+  const deny = {
+    post: { create: false, read: false, update: false },
+    user: { delete: false },
+  }
+
+  async function setupApp(
+    permix: ReturnType<typeof createPermix<PermissionsDefinition>>
+  ) {
+    const app = Fastify()
+    let handlerRuns = 0
+    app.addHook('onSend', async (_request, _reply, payload) => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      return payload
+    })
+    await app.register(permix.setupMiddleware(deny))
+    app.post(
+      '/posts',
+      { preHandler: permix.checkMiddleware('post.create') },
+      async () => {
+        handlerRuns++
+        return { ok: true }
+      }
+    )
+    return { app, handlerRuns: () => handlerRuns }
+  }
+
+  it('should not run the route handler after the default 403', async () => {
+    const { app, handlerRuns } =
+      await setupApp(createPermix<PermissionsDefinition>())
+
+    const response = await app.inject({ method: 'POST', url: '/posts' })
+
+    expect(response.statusCode).toBe(403)
+    expect(handlerRuns()).toBe(0)
+  })
+
+  it('should send only the custom onForbidden response', async () => {
+    const { app, handlerRuns } = await setupApp(
+      createPermix<PermissionsDefinition>({
+        onForbidden: ({ reply }) => {
+          reply.status(401).send({ error: 'Custom' })
+        },
+      })
+    )
+
+    const response = await app.inject({ method: 'POST', url: '/posts' })
+
+    expect(response.statusCode).toBe(401)
+    expect(response.json()).toStrictEqual({ error: 'Custom' })
+    expect(handlerRuns()).toBe(0)
+  })
+})
+
+describe('contextKey', () => {
+  it('should return a new independent factory', () => {
+    const base = createPermix<PermissionsDefinition>()
+    const a = base.contextKey('a')
+    const b = base.contextKey('b')
+
+    expect(a).not.toBe(b)
+    expect(a).not.toBe(base)
+    expect(a.key).toBe('a')
+    expect(b.key).toBe('b')
+    expect(base.key).toBeTypeOf('symbol')
+  })
+})
+
+describe('setup hook option', () => {
+  type WithUser = FastifyRequest & { user?: { role: string } }
+
+  function rulesFor(request: FastifyRequest) {
+    const isAdmin = (request as WithUser).user?.role === 'admin'
+    return {
+      post: { create: isAdmin, read: true, update: false },
+      user: { delete: false },
+    }
+  }
+
+  // Route-level `onRequest` auth, as with `onRequest: [app.authenticate]`.
+  async function authenticate(request: FastifyRequest) {
+    Object.assign(request, {
+      user: { role: String(request.headers['x-role'] ?? 'guest') },
+    })
+  }
+
+  async function createApp(
+    hook?: 'onRequest' | 'preValidation' | 'preHandler'
+  ) {
+    const permix = createPermix<PermissionsDefinition>()
+    const app = Fastify()
+    await app.register(
+      permix.setupMiddleware(({ request }) => rulesFor(request), { hook })
+    )
+    app.post(
+      '/posts',
+      {
+        onRequest: [authenticate],
+        preHandler: permix.checkMiddleware('post.create'),
+      },
+      async () => ({ ok: true })
+    )
+    return app
+  }
+
+  it('should resolve rules before route-level onRequest auth by default', async () => {
+    const app = await createApp()
+    const response = await app.inject({
+      method: 'POST',
+      url: '/posts',
+      headers: { 'x-role': 'admin' },
+    })
+
+    expect(response.statusCode).toBe(403)
+  })
+
+  it.each(['preValidation', 'preHandler'] as const)(
+    'should resolve rules after route-level onRequest auth with %s',
+    async (hook) => {
+      const app = await createApp(hook)
+
+      const admin = await app.inject({
+        method: 'POST',
+        url: '/posts',
+        headers: { 'x-role': 'admin' },
+      })
+      expect(admin.statusCode).toBe(200)
+      expect(admin.json()).toStrictEqual({ ok: true })
+
+      const guest = await app.inject({ method: 'POST', url: '/posts' })
+      expect(guest.statusCode).toBe(403)
+    }
+  )
+
+  it.each([
+    ['onRequest', undefined],
+    ['preValidation', 'author-1'],
+    ['preHandler', 'author-1'],
+  ] as const)('should see the parsed body with %s', async (hook, expected) => {
+    const permix = createPermix<PermissionsDefinition>()
+    const app = Fastify()
+    let seen: unknown = 'not-called'
+    await app.register(
+      permix.setupMiddleware(
+        ({ request }) => {
+          seen = (request.body as { authorId?: string } | undefined)?.authorId
+          return {
+            post: { create: true, read: true, update: false },
+            user: { delete: false },
+          }
+        },
+        { hook }
+      )
+    )
+    app.post(
+      '/posts',
+      { preHandler: permix.checkMiddleware('post.create') },
+      async () => ({ ok: true })
+    )
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/posts',
+      payload: { authorId: 'author-1' },
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(seen).toBe(expected)
+  })
+
+  it('should run a preHandler setup before an app-level preHandler check added after it', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+    const app = Fastify()
+    await app.register(
+      permix.setupMiddleware(
+        {
+          post: { create: false, read: true, update: false },
+          user: { delete: false },
+        },
+        { hook: 'preHandler' }
+      )
+    )
+    app.addHook('preHandler', permix.checkMiddleware('post.read'))
+    app.get('/posts', async () => ({ ok: true }))
+
+    const response = await app.inject({ method: 'GET', url: '/posts' })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toStrictEqual({ ok: true })
   })
 })

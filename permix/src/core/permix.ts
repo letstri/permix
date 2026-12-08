@@ -354,17 +354,21 @@ export function createPermix<D extends Definition>(
   let ready = !!initialRules
   const hooks = createHooks<PermixHooks<D>>()
 
-  const { promise: readyPromise, resolve: resolveReady } = ready
-    ? { promise: Promise.resolve(), resolve: () => undefined }
-    : Promise.withResolvers<void>()
+  // Not `Promise.withResolvers`: it is missing in browsers this client-side
+  // library still supports (e.g. Safari < 17.4).
+  let resolveReady: () => void = () => undefined
+  const readyPromise = ready
+    ? Promise.resolve()
+    : new Promise<void>((resolve) => {
+        resolveReady = resolve
+      })
 
   const checkFn = createCheck<D>(() => rules)
 
   let snapshot: PermixSnapshot<D> = { rules, isReady: ready }
   const listeners = new Set<() => void>()
 
-  function commit() {
-    snapshot = { rules, isReady: ready }
+  function notify() {
     for (const listener of listeners) {
       listener()
     }
@@ -372,14 +376,20 @@ export function createPermix<D extends Definition>(
 
   return {
     setup(r) {
+      const becameReady = !ready
       rules = createRules<D>(r)
-      hooks.callHook('setup')
-      if (!ready) {
-        ready = true
+      ready = true
+      // Publish the new state before any hook runs, so hooks and listeners
+      // always observe a consistent snapshot.
+      snapshot = { rules, isReady: ready }
+      if (becameReady) {
         resolveReady()
+      }
+      hooks.callHook('setup')
+      if (becameReady) {
         hooks.callHook('ready')
       }
-      commit()
+      notify()
     },
     check(...args: CheckArgs<D>): boolean {
       const context = createCheckContext<D>(...args)
@@ -394,8 +404,9 @@ export function createPermix<D extends Definition>(
     },
     hydrate(state) {
       rules = hydrateRules(state)
+      snapshot = { rules, isReady: ready }
       hooks.callHook('setup')
-      commit()
+      notify()
     },
     template(rules) {
       return createTemplate(rules)

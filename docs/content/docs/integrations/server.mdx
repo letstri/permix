@@ -61,7 +61,19 @@ async function fetch(req: Request) {
 }
 ```
 
-`get(req)` returns `null` when `setupMiddleware` has not run; `getOrThrow(req)` throws `PermixNotFoundError` instead.
+`get(req)` returns `null` when `setupMiddleware` has not run; `getOrThrow(req)` throws `PermixNotFoundError` instead. `getRules(req)` returns the request's rules, or `null`.
+
+## Request key
+
+The instance is stored on the `Request` under a unique `Symbol('permix')` per factory, and `permix.key` returns the key. `.contextKey('name')` returns a new, independent factory that uses a string key instead; the original keeps its own key. Hooks don't carry over, so call `.contextKey()` first and register hooks on the factory it returns:
+
+```ts
+const permix = createPermix<Definition>().contextKey('permix')
+```
+
+A string key must not clash with a `Request` property: with a read-only one such as `contextKey('url')`, `setupMiddleware` throws a `PermixError`.
+
+When `setupMiddleware` has not run for the request, the promise returned by `checkMiddleware` rejects with `PermixNotFoundError`.
 
 ## Forbidden response
 
@@ -74,7 +86,7 @@ const permix = createPermix<Definition>({
 })
 ```
 
-The handler receives `req`, `next` (return `next()` to let the request through anyway), the checked `path` (`null` for callback checks) and its `data`. If it returns `undefined`, Permix still sends the default `403`.
+The handler receives `req`, `next` (return `next()` to let the request through anyway), the checked `path` (`null` for callback checks) and its `data`. It may also return nothing: any value that isn't a `Response` (such as `undefined`) sends the default `403`.
 
 ## Hooks
 

@@ -8,6 +8,7 @@ import {
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
 
 import type { RouterContext } from '@/lib/permix'
+import { rulesFor } from '@/lib/permix'
 import { Providers } from '@/providers'
 import { getRootLoaderData } from '@/server/permix'
 
@@ -34,10 +35,17 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       },
     ],
   }),
-  beforeLoad: async ({ context }) => {
+  beforeLoad: async ({ context, preload }) => {
     const data = await getRootLoaderData()
 
-    context.permix.hydrate(data.state)
+    // `defaultPreload: 'intent'` runs `beforeLoad` on hover too. Don't touch
+    // the live instance for a preload that may never be navigated to.
+    if (!preload) {
+      context.permix.hydrate(data.state)
+      // `hydrate()` only restores booleans; re-apply the rules so function
+      // rules like `post.update` keep working after navigation.
+      context.permix.setup(rulesFor(data.session))
+    }
 
     return data
   },

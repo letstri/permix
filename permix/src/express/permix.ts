@@ -7,9 +7,14 @@ import type { Definition } from '../core/definitions'
 import type { Rules } from '../core/permix'
 import type { MaybePromise } from '../utils'
 
-export interface MiddlewareContext {
+/** Context passed to a `setupMiddleware` callback. */
+export interface SetupContext {
   req: Request
   res: Response
+}
+
+/** Context passed to `onForbidden`. */
+export interface MiddlewareContext extends SetupContext {
   next: NextFunction
 }
 
@@ -27,17 +32,17 @@ export interface PermixOptions<D extends Definition> {
 type ExpressRequest = Request
 
 function buildPermix<D extends Definition>(
-  resolveKey: () => string | symbol,
-  options: PermixOptions<D> = {}
+  key: string | symbol,
+  options: PermixOptions<D>
 ) {
   const adapter = createAdapter<D, ExpressRequest, string | symbol>(
-    resolveKey,
+    () => key,
     (req, key) => Reflect.get(req, key)
   )
 
   function setupMiddleware(
     callbackOrRules:
-      | ((context: MiddlewareContext) => MaybePromise<Rules<D>>)
+      | ((context: SetupContext) => MaybePromise<Rules<D>>)
       | Rules<D>
   ): Handler {
     // Express 4 ignores rejected promises, so failures must reach `next(error)`.
@@ -45,8 +50,8 @@ function buildPermix<D extends Definition>(
       try {
         Reflect.set(
           req,
-          resolveKey(),
-          await adapter.setup(callbackOrRules, { req, res, next })
+          key,
+          await adapter.setup(callbackOrRules, { req, res })
         )
       } catch (error) {
         next(error)
@@ -62,7 +67,7 @@ function buildPermix<D extends Definition>(
       const permix = adapter.get(req)
 
       if (!permix) {
-        next(new PermixNotFoundError(resolveKey()))
+        next(new PermixNotFoundError(key))
         return
       }
 
@@ -101,8 +106,8 @@ function buildPermix<D extends Definition>(
 /**
  * Create a middleware factory that wires Permix into Express routes.
  *
- * Use `.contextKey('name')` to set a custom request key (defaults to a unique
- * `Symbol('permix')`).
+ * `.contextKey('name')` returns a new factory with a custom request key
+ * (the default is a unique `Symbol('permix')` per factory).
  *
  * @example
  * ```ts
@@ -127,18 +132,27 @@ function buildPermix<D extends Definition>(
  */
 export function createPermix<D extends Definition>(
   options: PermixOptions<D> = {}
-) {
-  let key: string | symbol = Symbol('permix')
-  const permix = buildPermix<D>(() => key, options)
+): ExpressPermix<D> {
+  return createFactory<D>(Symbol('permix'), options)
+}
 
-  return Object.assign(permix, {
-    contextKey(newKey: string | symbol) {
-      key = newKey
-      return permix
-    },
+function createFactory<D extends Definition>(
+  key: string | symbol,
+  options: PermixOptions<D>
+): ExpressPermix<D> {
+  return Object.assign(buildPermix<D>(key, options), {
+    contextKey: (newKey: string | symbol) => createFactory<D>(newKey, options),
   })
 }
 
 export type ExpressPermix<D extends Definition> = ReturnType<
-  typeof createPermix<D>
->
+  typeof buildPermix<D>
+> & {
+  /**
+   * Return a new, independent factory (same options) that stores the
+   * request-scoped instance under `newKey`. This factory keeps its own key.
+   * Hooks are not shared between the two, so call `.contextKey()` first and
+   * register hooks on the factory it returns.
+   */
+  contextKey: (newKey: string | symbol) => ExpressPermix<D>
+}

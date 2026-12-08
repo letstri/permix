@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
+import { nextTick, shallowRef } from 'vue'
 
 import { createPermix, PermixRuleNotDefinedError } from '../core'
 import { createComponents, PermixHydrate, PermixProvider } from './components'
@@ -90,6 +91,51 @@ describe('components', () => {
     })
 
     expect(wrapper.text()).toBe('true:false')
+  })
+
+  it('re-hydrates on a new state only until setup() runs', async () => {
+    const permix = createPermix<{
+      post: [{ name: 'edit'; type: { authorId: string } }]
+    }>()
+    const state = shallowRef({ post: { edit: false } })
+
+    const TestComponent = {
+      template:
+        "<div>{{ check('post.edit', { authorId: '1' }) }}:{{ check('post.edit', { authorId: '2' }) }}</div>",
+      setup() {
+        const { check } = usePermix(permix)
+        return { check }
+      },
+    }
+
+    const wrapper = mount({
+      template: `
+        <PermixProvider :permix="permix">
+          <PermixHydrate :state="state">
+            <TestComponent />
+          </PermixHydrate>
+        </PermixProvider>
+      `,
+      components: { PermixProvider, PermixHydrate, TestComponent },
+      setup() {
+        return { permix, state }
+      },
+    })
+
+    expect(wrapper.text()).toBe('false:false')
+
+    state.value = { post: { edit: true } }
+    await nextTick()
+    expect(wrapper.text()).toBe('true:true')
+
+    permix.setup({ post: { edit: (post) => post?.authorId === '1' } })
+    await nextTick()
+    expect(wrapper.text()).toBe('true:false')
+
+    state.value = { post: { edit: true } }
+    await nextTick()
+    expect(wrapper.text()).toBe('true:false')
+    expect(permix.check('post.edit', { authorId: '2' })).toBe(false)
   })
 
   it('should work with Check component', () => {
@@ -304,5 +350,41 @@ describe('components', () => {
     expect(() => mountWithPermix(TestActionComponent, permix)).toThrow(
       PermixRuleNotDefinedError
     )
+  })
+
+  it('types data from the action at the path', () => {
+    const { Check } =
+      createComponents(
+        createPermix<{
+          post: [
+            'read',
+            { name: 'edit'; type: { authorId: string } },
+            { name: 'delete'; type: { authorId: string }; required: true },
+          ]
+        }>()
+      )
+
+    // Type-only: never called.
+    function TypeOnly(context: Parameters<typeof Check>[1]) {
+      Check({ path: 'post.read' }, context)
+      // @ts-expect-error no `type`: `data` is not allowed
+      Check({ path: 'post.read', data: { authorId: '1' } }, context)
+      Check({ path: 'post.edit' }, context)
+      Check({ path: 'post.edit', data: { authorId: '1' } }, context)
+      // @ts-expect-error wrong `data` type
+      Check({ path: 'post.edit', data: { id: 1 } }, context)
+      Check({ path: 'post.delete', data: { authorId: '1' } }, context)
+      // @ts-expect-error `required: true`: `data` is required
+      Check({ path: 'post.delete' }, context)
+      Check({ path: 'post.~any' }, context)
+      Check({ path: '~all', reverse: true }, context)
+      // @ts-expect-error `~any`/`~all` take no `data`
+      Check({ path: '~any', data: { authorId: '1' } }, context)
+      // @ts-expect-error not a path
+      Check({ path: 'post.nope' }, context)
+      // @ts-expect-error the `path` prop is a string, not a callback
+      Check({ path: () => true }, context)
+    }
+    expectTypeOf(TypeOnly).toBeFunction()
   })
 })

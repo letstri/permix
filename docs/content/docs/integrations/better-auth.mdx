@@ -192,8 +192,9 @@ roleRules('admin,member') // an action is allowed when any role allows it
 roleRules(null) // everything false
 ```
 
-- **Several roles.** Better Auth stores them as a comma-separated string. Pass `member.role` or `user.role` as is, or pass an array. Names are trimmed (`'admin, member'`), as in the organization plugin. The admin plugin's `hasPermission` doesn't trim, so store admin roles without spaces or both checks can disagree.
-- **Unknown or missing roles.** Unknown role names, `null`, `undefined` and roles without a `statements` object allow nothing, unless you set `defaultRole`. Nothing throws, so a deleted or malformed role denies the request instead of crashing it.
+- **Several roles.** Better Auth stores them as a comma-separated string. Pass `member.role` or `user.role` as is, or pass an array; array items are split on commas too. Names are trimmed (`'admin, member'`), as in the organization plugin. The admin plugin's `hasPermission` doesn't trim, so store admin roles without spaces or both checks can disagree.
+- **Unknown or missing roles.** Unknown role names, `null`, `undefined` and roles without a `statements` object allow nothing. Nothing throws, so a deleted or malformed role denies the request instead of crashing it.
+- **`defaultRole`.** Applies only to an empty role (`null`, `undefined`, `''` or `[]`), like the admin plugin's fallback. An unknown role name still allows nothing.
 - **Only the statement counts.** Grants for resources or actions that aren't in `ac.statements` are ignored.
 
 ### Organization roles
@@ -293,35 +294,36 @@ Role rules are plain booleans, so they also fit actions you declare with a `type
 
 ### Dynamic roles
 
-With `organization({ dynamicAccessControl: { enabled: true } })`, roles live in the database. Load them for the active organization and add them to the static roles. `listOrgRoles` needs the `ac.read` permission, which Better Auth's default roles all have. Like `getActiveMember`, it throws for signed-out users and users outside the organization, so load the member first and skip the roles query when there is none:
+With `organization({ dynamicAccessControl: { enabled: true } })`, roles live in the database. Load them for the active organization and add them to the static roles.
+
+Don't use `auth.api.listOrgRoles` for this: it requires the `ac.read` permission and throws `FORBIDDEN` for members whose dynamic role lacks it, so those members would fall back to the static roles and be denied everything. Read the `organizationRole` rows on the server instead, through Better Auth's adapter or your ORM. Load the member first and skip the query when there is none:
 
 ```ts
-import { APIError } from 'better-auth/api'
 import { getActiveMember } from './lib/active-member'
 
 app.use(
   permix.setupMiddleware(async ({ c }) => {
-    const headers = c.req.raw.headers
-    const activeMember = await getActiveMember(headers)
+    const activeMember = await getActiveMember(c.req.raw.headers)
 
     if (!activeMember) {
       return roleRules(null)
     }
 
-    const dynamicRoles = await auth.api
-      .listOrgRoles({ headers })
-      .catch((error) => {
-        // Without `ac.read`, fall back to the static roles.
-        if (error instanceof APIError) return []
-        throw error
-      })
+    const { adapter } = await auth.$context
+    const rows = await adapter.findMany<{ role: string; permission: string }>({
+      model: 'organizationRole',
+      where: [{ field: 'organizationId', value: activeMember.organizationId }],
+    })
 
     const roles = {
       owner,
       admin,
       member,
       ...Object.fromEntries(
-        dynamicRoles.map((role) => [role.role, { statements: role.permission }])
+        rows.map((row) => [
+          row.role,
+          { statements: JSON.parse(row.permission) },
+        ])
       ),
     }
 
@@ -329,6 +331,8 @@ app.use(
   })
 )
 ```
+
+The spread replaces a static role with a database role of the same name, while Better Auth merges the two. `createOrgRole` refuses names that collide with static roles, so this only matters for rows that existed before; merge the statements yourself if you have them.
 
 ## Permissions in the session
 

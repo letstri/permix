@@ -1,12 +1,15 @@
 import { render, waitFor } from '@testing-library/svelte'
-import { describe, expect, it } from 'vitest'
+import type { Snippet } from 'svelte'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import { createPermix } from '../core'
 import CreateApp from './__fixtures__/CreateApp.svelte'
 import EditApp from './__fixtures__/EditApp.svelte'
 import HydrateApp from './__fixtures__/HydrateApp.svelte'
+import HydrateEditApp from './__fixtures__/HydrateEditApp.svelte'
 import ReadApp from './__fixtures__/ReadApp.svelte'
 import ReverseApp from './__fixtures__/ReverseApp.svelte'
+import { createComponents } from './components'
 import '@testing-library/jest-dom/vitest'
 
 describe('components', () => {
@@ -74,6 +77,31 @@ describe('components', () => {
     await rerender({ permix, state: { post: { create: false, read: false } } })
 
     expect(getByTestId('create')).toHaveTextContent('false')
+  })
+
+  it('ignores a new state once setup() has run', async () => {
+    const permix = createPermix<{
+      post: [{ name: 'edit'; type: { authorId: string }; required: true }]
+    }>()
+
+    const { getByTestId, rerender } = render(HydrateEditApp, {
+      props: { permix, state: { post: { edit: true } } },
+    })
+
+    expect(getByTestId('own')).toHaveTextContent('true')
+    expect(getByTestId('other')).toHaveTextContent('true')
+
+    permix.setup({ post: { edit: (post) => post.authorId === '1' } })
+
+    await waitFor(() => {
+      expect(getByTestId('other')).toHaveTextContent('false')
+    })
+
+    await rerender({ permix, state: { post: { edit: true } } })
+
+    expect(getByTestId('own')).toHaveTextContent('true')
+    expect(getByTestId('other')).toHaveTextContent('false')
+    expect(permix.check('post.edit', { authorId: '2' })).toBe(false)
   })
 
   it('should work with Check component', () => {
@@ -169,5 +197,53 @@ describe('components', () => {
       expect(container.innerHTML).toContain('Default slot')
       expect(container.innerHTML).not.toContain('Otherwise slot')
     })
+  })
+
+  it('types data from the action at the path', () => {
+    const { Check } =
+      createComponents(
+        createPermix<{
+          post: [
+            'read',
+            { name: 'edit'; type: { authorId: string } },
+            { name: 'delete'; type: { authorId: string }; required: true },
+          ]
+        }>()
+      )
+
+    // Type-only: never called. svelte-check types `<Check>` in markup through
+    // the construct signature, so these mirror markup usage.
+    function TypeOnly(target: Element, children: Snippet) {
+      return [
+        new Check({ target, props: { path: 'post.read', children } }),
+        new Check({
+          target,
+          // @ts-expect-error no `type`: `data` is not allowed
+          props: { path: 'post.read', data: { authorId: '1' }, children },
+        }),
+        new Check({ target, props: { path: 'post.edit', children } }),
+        new Check({
+          target,
+          props: { path: 'post.edit', data: { authorId: '1' }, children },
+        }),
+        new Check({
+          target,
+          // @ts-expect-error wrong `data` type
+          props: { path: 'post.edit', data: { id: 1 }, children },
+        }),
+        new Check({
+          target,
+          props: { path: 'post.delete', data: { authorId: '1' }, children },
+        }),
+        new Check({
+          target,
+          // @ts-expect-error `required: true`: `data` is required
+          props: { path: 'post.delete', children },
+        }),
+        // @ts-expect-error not a path
+        new Check({ target, props: { path: 'post.nope', children } }),
+      ]
+    }
+    expectTypeOf(TypeOnly).toBeFunction()
   })
 })

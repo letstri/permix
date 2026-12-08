@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Component } from 'vue'
 import { createSSRApp, h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
@@ -34,5 +34,22 @@ describe('permix vue ssr', () => {
     await expect(render(true)).resolves.toContain('allowed')
     await expect(render(false)).resolves.toContain('denied')
     expect(permix.getRules()).toBeNull()
+  })
+
+  it('should not leave listeners on a shared instance after server renders', async () => {
+    const permix = createPermix<{ post: ['read'] }>()
+    const subscribe = vi.spyOn(permix, 'subscribe')
+
+    await Promise.all(
+      [1, 2, 3].map(() =>
+        renderToString(
+          createSSRApp({
+            render: () => h(PermixProvider, { permix }, () => 'x'),
+          })
+        )
+      )
+    )
+
+    expect(subscribe).not.toHaveBeenCalled()
   })
 })

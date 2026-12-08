@@ -1,10 +1,5 @@
 import type { CanActivate, ExecutionContext } from '@nestjs/common'
-import {
-  applyDecorators,
-  ForbiddenException,
-  SetMetadata,
-  UseGuards,
-} from '@nestjs/common'
+import { ForbiddenException, UseGuards } from '@nestjs/common'
 
 import type { Permix as PermixCore } from '../core'
 import { PermixNotFoundError } from '../core'
@@ -40,29 +35,31 @@ function getRequest(context: ExecutionContext): NestHttpRequest {
   return context.switchToHttp().getRequest()
 }
 
-function readCheckArgs<D extends Definition>(
+/**
+ * Every `@Check` on the handler, or else every `@Check` on the controller.
+ * Stacked decorators are all enforced (AND).
+ */
+function readChecks<D extends Definition>(
   metadataKey: string | symbol,
   context: ExecutionContext
-): CheckArgs<D> | undefined {
-  const handler = context.getHandler()
-  const classRef = context.getClass()
-  const fromHandler = Reflect.getMetadata(metadataKey, handler) as
-    | CheckArgs<D>
+): CheckArgs<D>[] | undefined {
+  return (Reflect.getMetadata(metadataKey, context.getHandler()) ??
+    Reflect.getMetadata(metadataKey, context.getClass())) as
+    | CheckArgs<D>[]
     | undefined
-  if (fromHandler) {
-    return fromHandler
-  }
-  return Reflect.getMetadata(metadataKey, classRef) as CheckArgs<D> | undefined
 }
 
 function buildPermix<D extends Definition>(
-  resolveKey: () => string | symbol,
-  options: PermixOptions<D> = {}
+  key: string | symbol,
+  options: PermixOptions<D>
 ) {
   const checkMetadataKey = Symbol('permix:check')
+  // A controller- and a handler-level `@Check` each attach `enforce`; only the
+  // first run per request evaluates them.
+  const enforced = new WeakSet<object>()
 
   const adapter = createAdapter<D, object, string | symbol>(
-    resolveKey,
+    () => key,
     (req, key) => Reflect.get(req, key)
   )
 
@@ -83,7 +80,7 @@ function buildPermix<D extends Definition>(
           return true
         }
         const req = getRequest(context)
-        req[resolveKey()] = await adapter.setup(callbackOrRules, {
+        req[key] = await adapter.setup(callbackOrRules, {
           req,
           context,
         })
@@ -94,21 +91,27 @@ function buildPermix<D extends Definition>(
 
   const enforce: CanActivate = {
     async canActivate(context) {
-      const args = readCheckArgs<D>(checkMetadataKey, context)
-      if (!args) {
+      const checks = readChecks<D>(checkMetadataKey, context)
+      if (!checks?.length) {
         return true
       }
       // `guard()` skips non-HTTP contexts, so there is no instance to check
       // against — fail closed rather than let the `@Check` through.
       if (context.getType() !== 'http') {
-        throw new PermixNotFoundError(resolveKey())
+        throw new PermixNotFoundError(key)
       }
       const req = getRequest(context)
-      if (adapter.getOrThrow(req).check(...args)) {
+      if (enforced.has(req)) {
+        return true
+      }
+      const permix = adapter.getOrThrow(req)
+      const denied = checks.find((args) => !permix.check(...args))
+      if (!denied) {
+        enforced.add(req)
         return true
       }
       await adapter.forbid(
-        args,
+        denied,
         { req, context },
         {
           onForbidden: options.onForbidden,
@@ -124,14 +127,31 @@ function buildPermix<D extends Definition>(
 
   /**
    * Method or class decorator that enforces a permission. A handler-level
-   * `@Check` overrides a controller-level one.
+   * `@Check` overrides a controller-level one. Stacked `@Check` decorators on
+   * the same handler or controller must all pass.
    *
    * Throws `PermixNotFoundError` when `guard()` has not run for the request,
    * so a forgotten setup guard is a loud failure, not an unprotected route.
    */
-  const Check: (...args: CheckArgs<D>) => MethodDecorator & ClassDecorator = (
-    ...args
-  ) => applyDecorators(SetMetadata(checkMetadataKey, args), UseGuards(enforce))
+  const Check = (...args: CheckArgs<D>): MethodDecorator & ClassDecorator =>
+    ((
+      target: object,
+      propertyKey?: string | symbol,
+      descriptor?: TypedPropertyDescriptor<unknown>
+    ) => {
+      const metadataTarget = descriptor?.value ?? target
+      const checks = Reflect.getMetadata(checkMetadataKey, metadataTarget) as
+        | CheckArgs<D>[]
+        | undefined
+      Reflect.defineMetadata(
+        checkMetadataKey,
+        [...(checks ?? []), args],
+        metadataTarget
+      )
+      if (!checks) {
+        UseGuards(enforce)(target, propertyKey!, descriptor!)
+      }
+    }) as MethodDecorator & ClassDecorator
 
   return adapter.expose({
     guard,
@@ -147,26 +167,35 @@ function buildPermix<D extends Definition>(
 /**
  * Create a guard factory that wires Permix into NestJS routes.
  *
- * Use `.contextKey('name')` to set a custom request key (defaults to a unique
- * `Symbol('permix')`).
+ * `.contextKey('name')` returns a new factory with a custom request key
+ * (the default is a unique `Symbol('permix')` per factory).
  *
  * @link https://permix.letstri.dev/docs/integrations/nest
  */
 export function createPermix<D extends Definition>(
   options: PermixOptions<D> = {}
-) {
-  let key: string | symbol = Symbol('permix')
-  const permix = buildPermix<D>(() => key, options)
+): NestPermix<D> {
+  return createFactory<D>(Symbol('permix'), options)
+}
 
-  return Object.assign(permix, {
-    contextKey(newKey: string | symbol) {
-      key = newKey
-      return permix
-    },
+function createFactory<D extends Definition>(
+  key: string | symbol,
+  options: PermixOptions<D>
+): NestPermix<D> {
+  return Object.assign(buildPermix<D>(key, options), {
+    contextKey: (newKey: string | symbol) => createFactory<D>(newKey, options),
   })
 }
 
 /** Return type of {@link createPermix}. */
 export type NestPermix<D extends Definition> = ReturnType<
-  typeof createPermix<D>
->
+  typeof buildPermix<D>
+> & {
+  /**
+   * Return a new, independent factory (same options) that stores the
+   * request-scoped instance under `newKey`. This factory keeps its own key.
+   * Hooks are not shared between the two, so call `.contextKey()` first and
+   * register hooks on the factory it returns.
+   */
+  contextKey: (newKey: string | symbol) => NestPermix<D>
+}

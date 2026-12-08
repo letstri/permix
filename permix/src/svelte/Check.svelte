@@ -1,8 +1,9 @@
-<script lang="ts" generics="D extends Definition, P extends RulesPaths<D>">
+<script lang="ts" generics="D extends Definition">
+// Internal: use `createComponents()`, which types `data` per `path`.
 import type { Snippet } from 'svelte'
-import type { CheckArgs, DataAtPath, Definition, RulesPaths } from '../core'
+import type { CheckArgs, Definition, RulesPaths } from '../core'
 import { PermixNotReadyError } from '../core'
-import { usePermixContext } from './context.svelte'
+import { usePermixContext } from './context.svelte.js'
 
 const {
   path,
@@ -11,8 +12,8 @@ const {
   children,
   otherwise,
 }: {
-  path: P
-  data?: DataAtPath<D, P>[0]
+  path: RulesPaths<D>
+  data?: unknown
   reverse?: boolean
   children: Snippet
   otherwise?: Snippet

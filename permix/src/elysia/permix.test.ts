@@ -1,5 +1,5 @@
 import { Elysia } from 'elysia'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import type { ValidateDefinition } from '../core'
 import { PermixNotFoundError } from '../core'
@@ -294,6 +294,60 @@ describe('get / getOrThrow', () => {
   })
 })
 
+describe('request isolation', () => {
+  it('should not expose an instance from a previous request', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+    const rules = {
+      post: { create: true, read: true, update: true },
+      user: { delete: true },
+    }
+    const app = new Elysia()
+      .get('/setup', () => 'ok', {
+        beforeHandle: permix.setupMiddleware(rules),
+      })
+      .get('/nosetup', (context) => ({ found: permix.get(context) !== null }))
+
+    await app.handle(new Request('http://localhost/setup'))
+    const res = await app.handle(new Request('http://localhost/nosetup'))
+
+    await expect(res.json()).resolves.toStrictEqual({ found: false })
+  })
+
+  it('should keep concurrent requests isolated', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+    const app = new Elysia()
+      .onBeforeHandle(
+        permix.setupMiddleware(({ context }) => {
+          const admin = context.request.headers.get('x-role') === 'admin'
+          return {
+            post: { create: admin, read: true, update: admin },
+            user: { delete: admin },
+          }
+        })
+      )
+      .onBeforeHandle(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      })
+      .delete('/users', () => 'deleted', {
+        beforeHandle: permix.checkMiddleware('user.delete'),
+      })
+
+    const [admin, guest] = await Promise.all(
+      ['admin', 'guest'].map((role) =>
+        app.handle(
+          new Request('http://localhost/users', {
+            method: 'DELETE',
+            headers: { 'x-role': role },
+          })
+        )
+      )
+    )
+
+    expect(admin?.status).toBe(200)
+    expect(guest?.status).toBe(403)
+  })
+})
+
 describe('checkMiddleware without setupMiddleware', () => {
   it('should throw PermixNotFoundError and reach Elysia error handler', async () => {
     const permix = createPermix<PermissionsDefinition>()
@@ -354,5 +408,116 @@ describe('key exposure', () => {
 
     expect(response.status).toBe(403)
     await expect(response.json()).resolves.toStrictEqual({ error: 'Forbidden' })
+  })
+})
+
+describe('contextKey', () => {
+  it('should return a new independent factory', () => {
+    const base = createPermix<PermissionsDefinition>()
+    const a = base.contextKey('a')
+    const b = base.contextKey('b')
+
+    expect(a).not.toBe(b)
+    expect(a).not.toBe(base)
+    expect(a.key).toBe('a')
+    expect(b.key).toBe('b')
+    expect(base.key).toBeTypeOf('symbol')
+  })
+})
+
+describe('scoped and global hooks', () => {
+  const rules = {
+    post: { create: false, read: true, update: false },
+    user: { delete: false },
+  }
+
+  it('should type-check as local, scoped and global hooks', () => {
+    const permix = createPermix<PermissionsDefinition>()
+
+    new Elysia()
+      .state('count', 0)
+      .derive(() => ({ requestId: '1' }))
+      .onBeforeHandle(permix.setupMiddleware(rules))
+      .onBeforeHandle({ as: 'local' }, permix.setupMiddleware(rules))
+      .onBeforeHandle(
+        { as: 'scoped' },
+        permix.setupMiddleware(({ context }) => {
+          expectTypeOf(context.request).toEqualTypeOf<Request>()
+          expectTypeOf(context.params).toEqualTypeOf<
+            Record<string, string | undefined>
+          >()
+          return rules
+        })
+      )
+      .onBeforeHandle({ as: 'global' }, permix.setupMiddleware(rules))
+      .onBeforeHandle({ as: 'scoped' }, permix.checkMiddleware('post.read'))
+      .onBeforeHandle({ as: 'global' }, permix.checkMiddleware('post.read'))
+      .get('/posts/:id', () => ({ ok: true }), {
+        beforeHandle: [
+          permix.setupMiddleware(rules),
+          permix.checkMiddleware('post.read'),
+        ],
+      })
+  })
+
+  it('should share a scoped setup hook from a plugin with the parent app', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+
+    const permixPlugin = new Elysia({ name: 'permix' }).onBeforeHandle(
+      { as: 'scoped' },
+      permix.setupMiddleware(({ context }) => ({
+        post: {
+          create: context.request.headers.get('x-role') === 'admin',
+          read: true,
+          update: false,
+        },
+        user: { delete: false },
+      }))
+    )
+
+    const app = new Elysia()
+      .use(permixPlugin)
+      .get('/posts', () => ({ ok: true }), {
+        beforeHandle: permix.checkMiddleware('post.read'),
+      })
+      .post('/posts', () => ({ created: true }), {
+        beforeHandle: permix.checkMiddleware('post.create'),
+      })
+
+    const read = await app.handle(new Request('http://localhost/posts'))
+    expect(read.status).toBe(200)
+    await expect(read.json()).resolves.toStrictEqual({ ok: true })
+
+    const denied = await app.handle(
+      new Request('http://localhost/posts', { method: 'POST' })
+    )
+    expect(denied.status).toBe(403)
+
+    const created = await app.handle(
+      new Request('http://localhost/posts', {
+        method: 'POST',
+        headers: { 'x-role': 'admin' },
+      })
+    )
+    expect(created.status).toBe(200)
+    await expect(created.json()).resolves.toStrictEqual({ created: true })
+  })
+
+  it('should not reach the parent app with a local (default) plugin hook', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+
+    const app = new Elysia()
+      .onError(({ error, set }) => {
+        set.status = 500
+        return { notFound: error instanceof PermixNotFoundError }
+      })
+      .use(new Elysia().onBeforeHandle(permix.setupMiddleware(rules)))
+      .get('/posts', () => ({ ok: true }), {
+        beforeHandle: permix.checkMiddleware('post.read'),
+      })
+
+    const res = await app.handle(new Request('http://localhost/posts'))
+    expect(res.status).toBe(500)
+    await expect(res.json()).resolves.toStrictEqual({ notFound: true })
   })
 })

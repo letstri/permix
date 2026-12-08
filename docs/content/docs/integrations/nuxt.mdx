@@ -60,7 +60,7 @@ export default definePermixContext(async (event) => {
 })
 ```
 
-If resolving the context throws (for example, the session store is down), the module logs the error and denies every check for that request: pages still render, and pages protected with `definePageMeta` get a 403.
+If resolving the context throws (for example, the session store is down), the module logs the error once per request and fails closed: every check denies. Pages still render, and pages protected with `definePageMeta` get a 403. In server routes, `getPermix` returns an instance that denies every check and `requirePermission` throws a 403. Only `getPermixContext` rejects with the resolver's error, because there is no context to return. In the browser, `usePermix().error` is set (see below).
 
 The same `shared/permix.ts` runs on the server and in the browser. The browser receives the context, not dehydrated booleans, and re-runs the rules with it. Function rules like `post.update` keep working on the client.
 
@@ -76,10 +76,11 @@ The same `shared/permix.ts` runs on the server and in the browser. The browser r
 import type { Post } from '#shared/permix'
 
 const props = defineProps<{ post: Post }>()
-const { check, isReady } = usePermix()
+const { check, isReady, error } = usePermix()
 </script>
 
 <template>
+  <p v-if="error">Couldn't load your permissions.</p>
   <button v-if="check('post.update', props.post)">Edit</button>
 
   <PermixCheck path="post.delete">
@@ -89,7 +90,11 @@ const { check, isReady } = usePermix()
 </template>
 ```
 
-`check` never throws: it returns `false` until permissions are loaded, and `isReady` tells you when they are. Pass `reverse` to `PermixCheck` to render the default slot when the check fails.
+`check` and `<PermixCheck>` never throw: they return `false` until permissions are loaded, and also for an unknown path or a rule that throws (with a console warning). `PermixCheck`'s `path` and `instance` props are typed from `shared/permix`, so a typo is a type error.
+
+`isReady` turns `true` once loading has finished, whether it succeeded or failed. `error` tells them apart: it holds the `Error` when loading failed (`server/permix.ts` threw, `/_permix` was unreachable, or the rules threw with the context) and `null` otherwise. While it is set every check denies. A successful `refreshPermix()` clears it. Like the checks, it stays `null` until `isReady`.
+
+Pass `reverse` to `PermixCheck` to render the default slot when the check fails.
 
 ## Protect pages
 
@@ -99,7 +104,7 @@ definePageMeta({ permix: 'post.delete' })
 </script>
 ```
 
-A failed check aborts the navigation with a 403 error. Pass an object to redirect instead:
+A failed check renders the 403 error page, on the server and on client-side navigation. Pass an object to redirect instead:
 
 ```ts
 definePageMeta({ permix: { path: 'post.delete', redirect: '/login' } })
@@ -178,11 +183,11 @@ await $fetch('/api/login', { method: 'POST', body: credentials })
 await refreshPermix()
 ```
 
-If the context fails to load, every check denies (the previous user's permissions are dropped), the page rule is still re-checked, and `refreshPermix()` rethrows the error.
+If the context fails to load, every check denies (the previous user's permissions are dropped), `usePermix().error` is set, the page rule is still re-checked, and `refreshPermix()` rethrows the error.
 
 ## Cached and prerendered pages
 
-The HTML of `prerender`, `swr`, `isr` and `cache` routes is shared between users, and `ssr: false` pages have no server render. The module keeps the context out of those pages: the server renders every check as not ready, and the browser loads the context from `/_permix` after hydration. The module adds route rules that keep `/_permix` out of Nitro and CDN caches, even under a catch-all rule like `'/**': { isr: 60 }`.
+The HTML of `prerender`, `swr`, `isr` and `cache` routes is shared between users, and `ssr: false` pages have no server render. The module keeps the context out of those pages: the server renders every check as not ready, and the browser loads the context from `/_permix` after hydration. If `server/permix.ts` throws there, `/_permix` answers `{ denied: true }` instead of a 500, and the browser denies every check and sets `error`. The module adds route rules that keep `/_permix` out of Nitro and CDN caches, even under a catch-all rule like `'/**': { isr: 60 }`.
 
 ```ts title="nuxt.config.ts"
 export default defineNuxtConfig({
@@ -204,7 +209,7 @@ Use `isReady` there to show a placeholder while permissions load.
   routes.
 </Callout>
 
-Change the endpoint with the `permix.endpoint` option:
+Change the endpoint with the `permix.endpoint` option. It is fixed at build time, like the server route it creates:
 
 ```ts title="nuxt.config.ts"
 export default defineNuxtConfig({

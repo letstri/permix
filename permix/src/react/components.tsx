@@ -2,6 +2,7 @@ import * as React from 'react'
 
 import type {
   CheckArgs,
+  CheckDataProps,
   DataAtPath,
   Definition,
   DehydratedState,
@@ -32,28 +33,35 @@ export function PermixProvider<D extends Definition>({
 /**
  * Restores dehydrated server permissions for the subtree.
  *
- * In the browser it hydrates the provider's instance. During SSR it hydrates a
- * render-local instance instead, so concurrent requests never share state
- * through a module-level instance.
+ * In the browser it hydrates the provider's instance until `setup()` runs;
+ * after that, `state` changes are ignored and `setup()` owns the rules. During
+ * SSR it hydrates a render-local instance instead, so concurrent requests
+ * never share state through a module-level instance.
+ *
+ * Pass the definition to type `state`: `<PermixHydrate<Definition> state={...}>`.
  *
  * @link https://permix.letstri.dev/docs/integrations/react
  */
-export function PermixHydrate({
+export function PermixHydrate<D extends Definition = any>({
   children,
   state,
 }: {
   children: React.ReactNode
-  state: DehydratedState<any>
+  state: DehydratedState<D>
 }) {
   const { permix } = usePermixContext()
 
   // Runs before children render so `check()` sees hydrated booleans on the first pass.
   const local = React.useMemo(() => {
     if (typeof window !== 'undefined') {
-      permix.hydrate(state)
+      // Rules from `setup()` win: once the instance is ready, a new `state`
+      // would only replace its function rules with dehydrated booleans.
+      if (!permix.isReady()) {
+        permix.hydrate(state)
+      }
       return null
     }
-    const instance = createPermix<any>()
+    const instance = createPermix<D>()
     instance.hydrate(state)
     return { permix: instance }
   }, [permix, state])
@@ -65,13 +73,12 @@ export function PermixHydrate({
   )
 }
 
-export interface CheckProps<D extends Definition, P extends RulesPaths<D>> {
+export type CheckProps<D extends Definition, P extends RulesPaths<D>> = {
   path: P
-  data?: DataAtPath<D, P>[0]
   children: React.ReactNode
   otherwise?: React.ReactNode
   reverse?: boolean
-}
+} & CheckDataProps<DataAtPath<D, P>>
 
 export interface PermixComponents<D extends Definition> {
   Check: <P extends RulesPaths<D>>(props: CheckProps<D, P>) => React.ReactNode
@@ -82,13 +89,9 @@ export interface PermixComponents<D extends Definition> {
 export function createComponents<D extends Definition = never>(
   permix?: PermixTypeSource<D>
 ): PermixComponents<D> {
-  function Check<P extends RulesPaths<D>>({
-    children,
-    path,
-    data,
-    otherwise = null,
-    reverse = false,
-  }: CheckProps<D, P>) {
+  function Check<P extends RulesPaths<D>>(props: CheckProps<D, P>) {
+    const { children, path, otherwise = null, reverse = false } = props
+    const { data } = props as { data?: unknown }
     const { check } = usePermix(permix)
 
     const hasPermission = check(...([path, data] as unknown as CheckArgs<D>))

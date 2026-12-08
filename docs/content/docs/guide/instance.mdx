@@ -89,7 +89,7 @@ type PermissionPath = typeof permix.$inferPath
 //   ^?
 ```
 
-Wrap a definition shared between server and client code in `ValidateDefinition`, as the [TanStack Start](/docs/integrations/tanstack-start) integration and the examples do:
+Wrap a definition shared between server and client code in `ValidateDefinition`, as the [TanStack Start](/docs/integrations/tanstack-start) integration and the examples do. It checks the definition where you declare it instead of where it is first passed to `createPermix`, and rejects entity or action names that contain `.` or start with `~`, which would break dot-paths such as `post.~all`:
 
 ```ts title="/lib/permix-definition.ts"
 import type { ValidateDefinition } from 'permix'

@@ -69,6 +69,21 @@ Effect.runPromise(
 )
 ```
 
+## Per-request instances
+
+Effect v4 memoizes layers by reference: when the same layer value is provided again inside a program that already provides it, the nested `Effect.provide` reuses the outer instance (Effect v3 builds a fresh one). For per-request rules, build a new layer for each request, or wrap a shared one in `Layer.fresh`:
+
+```ts
+import { Effect, Layer } from 'effect'
+
+// A new layer value per request
+const handle = (user: User) =>
+  program.pipe(Effect.provide(permix.layer(rulesFor(user))))
+
+// Or force a fresh build of a shared layer, such as one from `layerSetup`
+const handleFresh = program.pipe(Effect.provide(Layer.fresh(PermixLive)))
+```
+
 ## Check errors
 
 `permix.check()` fails with `PermixNotReadyError` when rules were never set up, or `PermixRuleNotDefinedError` when the path is missing from the rules. Both are bugs rather than denials, so `permix.checkOrDie()` turns them into defects and returns `Effect<boolean, never>`, the same as `check(...).pipe(Effect.orDie)`:
@@ -81,6 +96,23 @@ const program = Effect.gen(function* () {
   return 'created'
 })
 ```
+
+Permix errors carry a `_tag` (their class name), so handle one of them and keep the other with `Effect.catchTag`:
+
+```ts
+import { Effect } from 'effect'
+
+const canCreate = permix
+  .check('post.create')
+  .pipe(
+    Effect.catchTag('PermixRuleNotDefinedError', () => Effect.succeed(false))
+  )
+// Effect<boolean, PermixNotReadyError, ...>
+```
+
+`Effect.catchIf` with `instanceof` (e.g. `error instanceof PermixRuleNotDefinedError` from `permix`) still works if you prefer it.
+
+Only these two errors reach the error channel. Anything else thrown during a check, such as an exception from your own rule callback or `check` hook, is a defect (`Effect.die`), not a typed failure. `dehydrate()` fails only with `PermixNotReadyError`; `setup()` and `hydrate()` never fail.
 
 ## Runtime updates
 
@@ -114,11 +146,11 @@ Effect.runPromise(program.pipe(Effect.provide(permix.layer())))
 
 ## Multiple instances
 
-Instances with different `id` values coexist on the same Effect context:
+Instances with different `id` values coexist on the same Effect context. Pass the same literal id as the second type argument so each instance gets its own service type, `PermixService<Definition, Id>`:
 
 ```ts
-const admin = createPermix<Definition>({ id: 'admin' })
-const guest = createPermix<Definition>({ id: 'guest' })
+const admin = createPermix<Definition, 'admin'>({ id: 'admin' })
+const guest = createPermix<Definition, 'guest'>({ id: 'guest' })
 
 const program = Effect.gen(function* () {
   return {
@@ -133,9 +165,11 @@ program.pipe(
 )
 ```
 
+Forgetting `guest.layer(...)` is then a type error, because the program still requires `PermixService<Definition, 'guest'>`. Without a literal id type, every instance of a definition shares `PermixService<Definition, string>`: runtime ids stay unique, but a missing layer is only caught when the program dies with a missing-service error.
+
 ## Effect v3
 
-On Effect v3, import from `permix/effect/v3` and define your own services with `Context.Tag`:
+On Effect v3, import from `permix/effect/v3` and define your own services with `Context.Tag`. Importing the wrong variant throws a `PermixError` from `createPermix()` that points to the right one:
 
 ```ts
 import { Context } from 'effect'

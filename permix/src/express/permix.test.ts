@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { ValidateDefinition } from '../core'
 import { PermixNotFoundError } from '../core'
+import type { ExpressPermix } from './permix'
 import { createPermix } from './permix'
 
 interface Post {
@@ -521,6 +522,35 @@ describe('key exposure', () => {
   })
 })
 
+describe('setup callback context', () => {
+  it('should receive req and res but not next', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+    const app = express()
+    let calls = 0
+
+    app.use(
+      permix.setupMiddleware((context) => {
+        expect(Object.keys(context).toSorted()).toStrictEqual(['req', 'res'])
+        // @ts-expect-error setup callbacks do not receive `next`
+        expect(context.next).toBeUndefined()
+        return {
+          post: { create: false, read: true, update: false },
+          user: { delete: false },
+        }
+      })
+    )
+    app.get('/posts', (_req, res) => {
+      calls++
+      res.json({ ok: true })
+    })
+
+    const response = await request(app).get('/posts')
+
+    expect(response.status).toBe(200)
+    expect(calls).toBe(1)
+  })
+})
+
 describe('adapter-level hooks', () => {
   it('should fire setup, ready and check for every request', async () => {
     const permix = createPermix<PermissionsDefinition>()
@@ -575,5 +605,50 @@ describe('adapter-level hooks', () => {
     await request(app).get('/posts')
 
     expect(readyCount).toBe(1)
+  })
+})
+
+describe('contextKey typing', () => {
+  it('should keep the factory type and allow chaining', () => {
+    const permix: ExpressPermix<PermissionsDefinition> =
+      createPermix<PermissionsDefinition>().contextKey('a').contextKey('b')
+
+    expect(permix.key).toBe('b')
+  })
+
+  it('should return a new independent factory', () => {
+    const base = createPermix<PermissionsDefinition>()
+    const a = base.contextKey('a')
+    const b = base.contextKey('b')
+
+    expect(a).not.toBe(b)
+    expect(a).not.toBe(base)
+    expect(a.key).toBe('a')
+    expect(b.key).toBe('b')
+    expect(base.key).toBeTypeOf('symbol')
+  })
+
+  it('should not share hooks between factories', async () => {
+    const base = createPermix<PermissionsDefinition>()
+    const events: string[] = []
+    base.hook('ready', () => events.push('base'))
+    const scoped = base.contextKey('scoped')
+    scoped.hook('ready', () => events.push('scoped'))
+
+    const app = express()
+    app.use(
+      scoped.setupMiddleware({
+        post: { create: true, read: true, update: true },
+        user: { delete: true },
+      })
+    )
+    app.get('/posts', (req, res) => {
+      res.json({ base: base.get(req), scoped: !!scoped.get(req) })
+    })
+
+    const response = await request(app).get('/posts')
+
+    expect(response.body).toStrictEqual({ base: null, scoped: true })
+    expect(events).toStrictEqual(['scoped'])
   })
 })

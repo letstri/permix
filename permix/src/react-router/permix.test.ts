@@ -43,9 +43,13 @@ function rulesFor(userId: string | null) {
 
 const userIdFrom = (request: Request) => request.headers.get('x-user')
 
+/** React Router's middleware arguments for a request to `url`. */
 function args(user: string | null = 'alice', url = 'http://test/') {
   return {
     request: new Request(url, { headers: user ? { 'x-user': user } : {} }),
+    url: new URL(url),
+    pattern: '/',
+    params: {},
     context: new RouterContextProvider(),
   }
 }
@@ -105,6 +109,53 @@ describe('react-router createPermix', () => {
           .getOrThrow(route.context)
           .check('post.update', { id: '1', authorId: 'bob' })
       ).toBe(true)
+    })
+
+    it('passes the full middleware args to the callback', async () => {
+      const permix = createPermix<Definition>()
+      const callback = vi.fn(() => rulesFor('alice'))
+      const route = {
+        ...args('alice', 'http://test/posts/1'),
+        pattern: '/posts/:id',
+        params: { id: '1' },
+      }
+
+      await permix.setupMiddleware(callback)(route, async () => null)
+
+      expect(callback).toHaveBeenCalledWith(route)
+    })
+
+    it('passes params, url and pattern in a real router', async () => {
+      const permix = createPermix<Definition>()
+      let received: unknown
+      const handler = createStaticHandler([
+        {
+          path: '/posts/:id',
+          middleware: [
+            permix.setupMiddleware(({ params, url, pattern }) => {
+              expectTypeOf(params.id).toEqualTypeOf<string | undefined>()
+              received = { id: params.id, pathname: url.pathname, pattern }
+              return rulesFor(null)
+            }),
+          ],
+          loader: () => null,
+        },
+      ])
+
+      const request = new Request('http://test/posts/42')
+      await handler.query(request, {
+        requestContext: new RouterContextProvider(),
+        generateMiddlewareResponse: async (run) => {
+          const context = await run(request)
+          return context instanceof Response ? context : Response.json(null)
+        },
+      })
+
+      expect(received).toStrictEqual({
+        id: '42',
+        pathname: '/posts/42',
+        pattern: '/posts/:id',
+      })
     })
 
     it('keeps requests isolated', async () => {
@@ -227,6 +278,27 @@ describe('react-router createPermix', () => {
 
       expect(error).toBeInstanceOf(PermixError)
       expect((error as Error).message).toMatch(/synchronously/)
+    })
+
+    it('accepts a function declaration that conditionally throws', () => {
+      function onForbidden({ request }: { request: Request }) {
+        if (request.headers.get('accept') === 'text/html') {
+          throw redirect('/login')
+        }
+      }
+      createPermix<Definition>({ onForbidden })
+
+      // Type-only: never called.
+      const typeOnly = () => {
+        async function asyncOnForbidden() {
+          throw redirect('/login')
+        }
+        // @ts-expect-error a named async function is rejected too
+        createPermix<Definition>({ onForbidden: asyncOnForbidden })
+        // @ts-expect-error so is a returned promise
+        createPermix<Definition>({ onForbidden: () => Promise.resolve() })
+      }
+      expectTypeOf(typeOnly).toBeFunction()
     })
 
     it('fails closed when onForbidden returns', async () => {
@@ -521,6 +593,15 @@ describe('react-router createPermix', () => {
 
       expectTypeOf(permix.setupMiddleware(rulesFor(null))).toExtend<
         MiddlewareFunction<Response>
+      >()
+      // `Route.MiddlewareFunction` passes route-typed params.
+      expectTypeOf(permix.setupMiddleware(() => rulesFor(null))).toExtend<
+        (
+          args: Omit<Parameters<MiddlewareFunction>[0], 'params'> & {
+            params: { id: string }
+          },
+          next: () => Promise<Response>
+        ) => Promise<Response | void>
       >()
       expectTypeOf(permix.checkMiddleware('post.create')).toExtend<
         MiddlewareFunction<Response>

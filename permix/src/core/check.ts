@@ -16,6 +16,22 @@ export type CheckArgs<D extends Definition> =
   | [special: SpecialPath<D>]
   | [callback: (c: CheckerFn<D>) => boolean]
 
+/**
+ * Props for the `data` a `<Check>`-style component passes with a path:
+ * required when the action is declared with `required: true`, optional when
+ * it only has a `type`, and not allowed when it has no `type`. `A` is
+ * `DataAtPath<D, P>`; it distributes over a union of paths.
+ */
+export type CheckDataProps<A> = [A] extends [never]
+  ? { data?: never }
+  : A extends [infer T]
+    ? { data: T }
+    : A extends []
+      ? { data?: never }
+      : A extends [(infer T)?]
+        ? { data?: T }
+        : never
+
 type Rule = Rules<any> | boolean | ((data?: unknown) => boolean)
 
 function isSpecialSymbol(value: unknown): value is SpecialSymbol {
@@ -65,6 +81,11 @@ function walk(rules: Rules<any>, path: unknown, data: unknown): boolean {
       }
       if (typeof rule === 'function') {
         return void out.push(callRuleWithoutData(rule))
+      }
+      // Malformed rules (`null`, strings, …) from untyped callers count as
+      // denied instead of crashing or recursing forever into a string.
+      if (!rule || typeof rule !== 'object') {
+        return void out.push(false)
       }
       for (const value of Object.values(rule)) {
         visit(value)
@@ -119,6 +140,12 @@ export function createCheckContext<D extends Definition>(
 
   if (typeof first === 'function') {
     return { path: null }
+  }
+
+  // Untyped callers can pass a non-string; `check()` then throws
+  // `PermixRuleNotDefinedError`, so don't crash here first.
+  if (typeof first !== 'string') {
+    return { path: first }
   }
 
   const last = first.split('.').pop()

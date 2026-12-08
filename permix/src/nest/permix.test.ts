@@ -569,6 +569,89 @@ describe('permix/nest', () => {
       expect(response.body).toStrictEqual({ error: 'Forbidden' })
     })
 
+    it('should enforce every stacked Check decorator', async () => {
+      const checks = vi.fn()
+      const stacked = createPermix<PermissionsDefinition>()
+      stacked.hook('check', checks)
+
+      @Controller('posts')
+      class PostsController {
+        @Get('both')
+        @stacked.Check('post.read')
+        @stacked.Check('post.update')
+        both() {
+          return { ok: true }
+        }
+
+        @Get('read')
+        @stacked.Check('post.read')
+        read() {
+          return { ok: true }
+        }
+      }
+
+      @Module({
+        controllers: [PostsController],
+        providers: [
+          {
+            provide: APP_GUARD,
+            useValue: stacked.guard({
+              post: { create: false, read: true, update: false },
+              user: { delete: false },
+            }),
+          },
+        ],
+      })
+      class AppModule {}
+
+      const nestApp = await createApp(AppModule)
+      const server = nestApp.getHttpServer()
+
+      const both = await request(server).get('/posts/both')
+      expect(both.status).toBe(403)
+      checks.mockClear()
+      const read = await request(server).get('/posts/read')
+      expect(read.status).toBe(200)
+      expect(checks).toHaveBeenCalledOnce()
+    })
+
+    it('should let a handler-level Check override a class-level one, once', async () => {
+      const checks = vi.fn()
+      const scoped = createPermix<PermissionsDefinition>()
+      scoped.hook('check', checks)
+
+      @Controller('posts')
+      @scoped.Check('post.create')
+      class PostsController {
+        @Get()
+        @scoped.Check('post.read')
+        read() {
+          return { ok: true }
+        }
+      }
+
+      @Module({
+        controllers: [PostsController],
+        providers: [
+          {
+            provide: APP_GUARD,
+            useValue: scoped.guard({
+              post: { create: false, read: true, update: false },
+              user: { delete: false },
+            }),
+          },
+        ],
+      })
+      class AppModule {}
+
+      const nestApp = await createApp(AppModule)
+      const response = await request(nestApp.getHttpServer()).get('/posts')
+
+      expect(response.status).toBe(200)
+      expect(checks).toHaveBeenCalledOnce()
+      expect(checks).toHaveBeenCalledWith({ path: 'post.read' })
+    })
+
     it('should accept an adapter request type', async () => {
       const permix = createPermix<PermissionsDefinition>()
 
@@ -848,6 +931,18 @@ describe('permix/nest', () => {
     it('should expose a symbol key when using default', () => {
       const permix = createPermix<PermissionsDefinition>()
       expect(permix.key).toBeTypeOf('symbol')
+    })
+
+    it('should return a new independent factory', () => {
+      const base = createPermix<PermissionsDefinition>()
+      const a = base.contextKey('a')
+      const b = base.contextKey('b')
+
+      expect(a).not.toBe(b)
+      expect(a).not.toBe(base)
+      expect(a.key).toBe('a')
+      expect(b.key).toBe('b')
+      expect(base.key).toBeTypeOf('symbol')
     })
   })
 })
