@@ -47,7 +47,7 @@ export const startInstance = createStart(() => ({
         post: {
           create: !!session,
           read: true,
-          update: (post) => post?.authorId === session?.userId,
+          update: (post) => !!session && post?.authorId === session.userId,
           delete: session?.role === 'admin',
         },
       }
@@ -77,7 +77,7 @@ const permixMiddleware = createMiddleware().server(
       post: {
         create: !!session,
         read: true,
-        update: (post) => post?.authorId === session?.userId,
+        update: (post) => !!session && post?.authorId === session.userId,
         delete: session?.role === 'admin',
       },
     }

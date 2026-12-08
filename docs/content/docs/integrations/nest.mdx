@@ -53,7 +53,7 @@ export class PostsController {
           post: {
             create: !!user,
             read: true,
-            update: (post) => post?.authorId === user?.id,
+            update: (post) => !!user && post?.authorId === user.id,
           },
         }
       }),

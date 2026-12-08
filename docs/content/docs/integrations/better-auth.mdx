@@ -86,7 +86,7 @@ app.post('/posts', permix.checkMiddleware('post.create'), (c) =>
 
 Other adapters work the same way, for example:
 
-- **Next.js** (`permix/next`): `permix.load(async () => rulesFor(await auth.api.getSession({ headers: await headers() })))` in a `loadPermix()` that every layout, page and route handler awaits. See [Next.js](/docs/integrations/next).
+- **Next.js** (`permix/next`): `createPermix<PermissionsDefinition>(async () => rulesFor(await auth.api.getSession({ headers: await headers() })))` in a server-only file, then `await permix.check(...)` in layouts, pages and route handlers. See [Next.js](/docs/integrations/next).
 - **TanStack Start** (`permix/tanstack-start`): put the same call in `createSetupHandler()` inside your own `createMiddleware().server()`. That keeps `auth` and its database client out of the client bundle; see [server-only imports](/docs/integrations/tanstack-start#server-only-imports-in-the-setup-callback).
 
 <Callout type="warn">

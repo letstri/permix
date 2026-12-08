@@ -2,13 +2,12 @@
 
 import { usePermix } from 'permix/react'
 
-import type { Post } from '@/lib/permix'
-import { permix } from '@/lib/permix'
+import type { PermissionsDefinition, Post } from '@/lib/permix'
 
 export function EditButton({ post }: { post: Post }) {
-  // `permix` (the server helper) only supplies the definition type; checks
-  // use the client instance from the nearest `PermixProvider`.
-  const { check } = usePermix(permix)
+  // Checks use the client instance from the nearest `PermixProvider`; the
+  // type argument only types the paths.
+  const { check } = usePermix<PermissionsDefinition>()
 
   if (!check('post.update', post)) {
     return null

@@ -1,7 +1,9 @@
-import { permix } from '@/lib/permix'
+import { permix } from '@/lib/permix.server'
 
 export async function POST() {
-  if (!permix.check('post.create')) {
+  // Route handlers don't render the layout; the helper resolves the rules here
+  // on first use.
+  if (!(await permix.check('post.create'))) {
     return Response.json({ error: 'Forbidden' }, { status: 403 })
   }
 

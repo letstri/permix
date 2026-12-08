@@ -561,5 +561,14 @@ describe('react-router createPermix', () => {
         Permix<Definition>['check']
       >()
     })
+
+    it('accepts the definition as a type argument alone', () => {
+      // For server-only helpers (e.g. `permix/next` with a rules function).
+      const useTyped = () => usePermix<Definition>()
+      expectTypeOf<ReturnType<typeof useTyped>['check']>().toEqualTypeOf<
+        Permix<Definition>['check']
+      >()
+      expectTypeOf(createComponents<Definition>().Check).toBeFunction()
+    })
   })
 })

@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
 
 import { getSession } from '@/lib/auth'
-import { adminTemplate, guestTemplate, permix } from '@/lib/permix'
+import { permix } from '@/lib/permix.server'
 
 import { Providers } from './providers'
 
@@ -28,24 +28,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
-  const session = await getSession()
-
-  if (session) {
-    permix.setup(
-      session.role === 'admin'
-        ? adminTemplate()
-        : {
-            post: {
-              create: true,
-              read: true,
-              update: (post) => post?.authorId === session.userId,
-              delete: false,
-            },
-          }
-    )
-  } else {
-    permix.setup(guestTemplate())
-  }
+  const [session, state] = await Promise.all([getSession(), permix.dehydrate()])
 
   return (
     <html
@@ -53,7 +36,7 @@ export default async function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-50">
-        <Providers state={permix.dehydrate()} session={session}>
+        <Providers state={state} session={session}>
           {children}
         </Providers>
       </body>
