@@ -33,6 +33,7 @@
     "integrations/nest",
     "integrations/effect",
     "integrations/drizzle",
+    "integrations/custom",
     "---",
     "[Examples](https://github.com/letstri/permix/tree/main/examples)",
     "---LLMs---",
