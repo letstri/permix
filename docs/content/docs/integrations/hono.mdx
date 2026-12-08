@@ -79,7 +79,7 @@ app.use(
 )
 ```
 
-or per call, as `permix.setupMiddleware<AppEnv>(...)` and `permix.checkMiddleware<AppEnv>(...)`.
+or per call, as `permix.setupMiddleware<AppEnv>(...)` and `permix.checkMiddleware<AppEnv>(...)`. When `createPermix` has an `Env`, a per-call `Env` on `checkMiddleware` must extend it.
 
 ## Check in a handler
 
@@ -118,7 +118,7 @@ const permix = createPermix<Definition>({
 })
 ```
 
-The handler receives `c`, the checked `path` (`null` for callback checks) and its `data`. It may also return nothing: any value that isn't a `Response` (such as `undefined`) sends the default `403`, so a denied request never reaches the route.
+The handler receives `c`, the checked `path` (`null` for callback checks) and its `data`. It may also return nothing: any value that isn't a `Response` (such as `undefined`) sends the default `403`, even if the handler assigned `c.res`, so a denied request never reaches the route.
 
 ## Hooks
 

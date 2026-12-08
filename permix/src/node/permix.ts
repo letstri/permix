@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import { PermixNotFoundError } from '../core'
-import { createAdapter } from '../core/adapter'
+import { createAdapter, toNextError } from '../core/adapter'
 import type { CheckArgs, CheckContext } from '../core/check'
 import type { Definition } from '../core/definitions'
 import type { Rules } from '../core/permix'
@@ -36,6 +36,16 @@ export interface PermixOptions<D extends Definition> {
   ) => MaybePromise<void>
 }
 
+/**
+ * Keeps a rejection from being reported as unhandled before the middleware
+ * awaits the promise, which still rethrows it there.
+ */
+function markHandled(promise: Promise<unknown>): void {
+  promise.catch(() => {
+    // Observed where the promise is awaited.
+  })
+}
+
 function buildPermix<D extends Definition>(
   key: string | symbol,
   options: PermixOptions<D>
@@ -60,7 +70,7 @@ function buildPermix<D extends Definition>(
           await adapter.setup(callbackOrRules, { req, res })
         )
       } catch (error) {
-        await next(error)
+        await next(toNextError(error))
         return
       }
       await next()
@@ -78,11 +88,14 @@ function buildPermix<D extends Definition>(
       }
 
       // `onForbidden` may call `next` itself; errors after that are not ours
-      // to forward, or `next` would run twice.
-      let nextCalled = false
+      // to forward, or `next` would run twice. Its continuation is awaited
+      // even when `onForbidden` does not return it.
+      const forwarded: Promise<void>[] = []
       const forbiddenNext: NextFunction = (error) => {
-        nextCalled = true
-        return next(error)
+        const continuation = (async () => next(error))()
+        markHandled(continuation)
+        forwarded.push(continuation)
+        return continuation
       }
 
       try {
@@ -104,13 +117,15 @@ function buildPermix<D extends Definition>(
               handled: () => true,
             }
           )
+          await Promise.all(forwarded)
           return
         }
       } catch (error) {
-        if (nextCalled) {
+        if (forwarded.length) {
+          await Promise.all(forwarded)
           throw error
         }
-        await next(error)
+        await next(toNextError(error))
         return
       }
 

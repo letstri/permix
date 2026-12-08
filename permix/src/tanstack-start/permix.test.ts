@@ -1,13 +1,24 @@
 import { createServerFn, createStart } from '@tanstack/react-start'
-import { describe, expect, expectTypeOf, it, vi } from 'vitest'
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 
 import type { ValidateDefinition } from '../core'
 import {
   createPermix as createCorePermix,
   PermixError,
+  PermixForbiddenError,
   PermixNotFoundError,
 } from '../core'
 import { createPermix } from './permix'
+
+const server = vi.hoisted(() => ({
+  url: 'http://localhost/',
+  setResponseStatus: vi.fn(),
+}))
+
+vi.mock('@tanstack/react-start/server', () => ({
+  getRequest: () => new Request(server.url),
+  setResponseStatus: server.setResponseStatus,
+}))
 
 type PermissionsDefinition = ValidateDefinition<{
   post: ['create', 'read']
@@ -324,6 +335,64 @@ describe('tanstack-start createPermix', () => {
           context: { [permix.key]: createInstance({ create: false }) },
         }).result
       ).rejects.toMatchObject({ name: 'PermixForbiddenError', status: 403 })
+    })
+
+    describe('response status', () => {
+      const serverFnMeta = { id: 'abc123', name: 'createPost', filename: '' }
+
+      afterEach(() => {
+        server.url = 'http://localhost/'
+        server.setResponseStatus.mockClear()
+      })
+
+      it('sets 403 on the HTTP call of the denied server function', async () => {
+        const permix = createPermix<PermissionsDefinition>()
+        server.url = 'http://localhost/_serverFn/abc123'
+
+        await expect(
+          runServer(permix.checkMiddleware('post.create'), {
+            context: { [permix.key]: createInstance({ create: false }) },
+            serverFnMeta,
+          }).result
+        ).rejects.toThrow(PermixForbiddenError)
+        expect(server.setResponseStatus).toHaveBeenCalledExactlyOnceWith(403)
+      })
+
+      it('leaves the status of a page that called the server function during SSR', async () => {
+        const permix = createPermix<PermissionsDefinition>()
+        server.url = 'http://localhost/posts/new'
+
+        await expect(
+          runServer(permix.checkMiddleware('post.create'), {
+            context: { [permix.key]: createInstance({ create: false }) },
+            serverFnMeta,
+          }).result
+        ).rejects.toThrow(PermixForbiddenError)
+        expect(server.setResponseStatus).not.toHaveBeenCalled()
+      })
+
+      it('leaves the status when the check passes or onForbidden throws its own error', async () => {
+        server.url = 'http://localhost/_serverFn/abc123'
+        const allowed = createPermix<PermissionsDefinition>()
+        await runServer(allowed.checkMiddleware('post.create'), {
+          context: { [allowed.key]: createInstance({ create: true }) },
+          serverFnMeta,
+        }).result
+
+        const custom = createPermix<PermissionsDefinition>({
+          onForbidden: () => {
+            throw new Error('custom')
+          },
+        })
+        await expect(
+          runServer(custom.checkMiddleware('post.create'), {
+            context: { [custom.key]: createInstance({ create: false }) },
+            serverFnMeta,
+          }).result
+        ).rejects.toThrow('custom')
+
+        expect(server.setResponseStatus).not.toHaveBeenCalled()
+      })
     })
 
     it('still throws when a custom onForbidden returns nothing', async () => {

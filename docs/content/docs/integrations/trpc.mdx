@@ -104,7 +104,7 @@ The handler receives:
 
 - `path`: the checked permission, such as `'post.read'` (`null` for callback checks), and its `data`.
 - `procedurePath`: the tRPC procedure path, such as `'posts.create'`.
-- `ctx`, `type`, `input`, `getRawInput`, `meta`, `signal` and `batchIndex` from tRPC's middleware options. Without a context type argument, `ctx` is `Record<string, unknown>`.
+- `ctx`, `type`, `input`, `getRawInput`, `meta`, `signal` and `batchIndex` from tRPC's middleware options. Without a context type argument, `ctx` is `Record<string, unknown>`. With one, `checkMiddleware` only type-checks on procedures whose context provides it.
 - `next`: tRPC's `next()`. To let the request through anyway, return its result.
 
 Any other return value, including `undefined`, makes Permix throw the default `FORBIDDEN` error. Returning anything but the result of `next()` is also a type error.

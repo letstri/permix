@@ -146,9 +146,12 @@ describe('permix/nuxt server utils', () => {
   it('denies with a 403 when the rules throw for the context', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     mocks.resolveContext.mockImplementation(async () => undefined)
+    const event = createEvent('alice')
 
+    const permix = await getPermix(event as any)
+    expect(permix.check('post.create')).toBe(false)
     await expect(
-      requirePermission(createEvent('alice') as any, 'post.create')
+      requirePermission(event as any, 'post.create')
     ).rejects.toMatchObject({ status: 403 })
     expect(error).toHaveBeenCalledWith(
       expect.stringContaining('Running the "default" rules'),
@@ -174,6 +177,15 @@ describe('permix/nuxt server utils', () => {
     const flags = await getPermix(event as any, 'flags' as 'default')
     expect(permix.isReady()).toBe(false)
     expect(flags.isReady()).toBe(false)
+    // Denies instead of throwing `PermixNotReadyError`, so handlers that call
+    // `check()` themselves reach their own 403 branch.
+    expect(permix.check('post.create')).toBe(false)
+    expect(
+      (permix.check as (...args: unknown[]) => boolean)(
+        (c: (path: string) => boolean) => !c('post.create')
+      )
+    ).toBe(false)
+    expect(flags.check('beta.enabled')).toBe(false)
     await expect(
       requirePermission(event as any, 'post.create')
     ).rejects.toMatchObject({ status: 403 })

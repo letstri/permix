@@ -35,18 +35,11 @@ function getRequest(context: ExecutionContext): NestHttpRequest {
   return context.switchToHttp().getRequest()
 }
 
-/**
- * Every `@Check` on the handler, or else every `@Check` on the controller.
- * Stacked decorators are all enforced (AND).
- */
 function readChecks<D extends Definition>(
   metadataKey: string | symbol,
-  context: ExecutionContext
+  target: object
 ): CheckArgs<D>[] | undefined {
-  return (Reflect.getMetadata(metadataKey, context.getHandler()) ??
-    Reflect.getMetadata(metadataKey, context.getClass())) as
-    | CheckArgs<D>[]
-    | undefined
+  return Reflect.getMetadata(metadataKey, target) as CheckArgs<D>[] | undefined
 }
 
 function buildPermix<D extends Definition>(
@@ -54,9 +47,6 @@ function buildPermix<D extends Definition>(
   options: PermixOptions<D>
 ) {
   const checkMetadataKey = Symbol('permix:check')
-  // A controller- and a handler-level `@Check` each attach `enforce`; only the
-  // first run per request evaluates them.
-  const enforced = new WeakSet<object>()
 
   const adapter = createAdapter<D, object, string | symbol>(
     () => key,
@@ -89,46 +79,59 @@ function buildPermix<D extends Definition>(
     }
   }
 
-  const enforce: CanActivate = {
-    async canActivate(context) {
-      const checks = readChecks<D>(checkMetadataKey, context)
-      if (!checks?.length) {
-        return true
+  async function enforce(
+    context: ExecutionContext,
+    checks: CheckArgs<D>[] | undefined
+  ): Promise<boolean> {
+    if (!checks?.length) {
+      return true
+    }
+    // `guard()` skips non-HTTP contexts, so there is no instance to check
+    // against — fail closed rather than let the `@Check` through.
+    if (context.getType() !== 'http') {
+      throw new PermixNotFoundError(key)
+    }
+    const req = getRequest(context)
+    const permix = adapter.getOrThrow(req)
+    const denied = checks.find((args) => !permix.check(...args))
+    if (!denied) {
+      return true
+    }
+    await adapter.forbid(
+      denied,
+      { req, context },
+      {
+        onForbidden: options.onForbidden,
+        fallback: () => {
+          throw new ForbiddenException({ error: 'Forbidden' })
+        },
+        handled: () => true,
       }
-      // `guard()` skips non-HTTP contexts, so there is no instance to check
-      // against — fail closed rather than let the `@Check` through.
-      if (context.getType() !== 'http') {
-        throw new PermixNotFoundError(key)
-      }
-      const req = getRequest(context)
-      if (enforced.has(req)) {
-        return true
-      }
-      const permix = adapter.getOrThrow(req)
-      const denied = checks.find((args) => !permix.check(...args))
-      if (!denied) {
-        enforced.add(req)
-        return true
-      }
-      await adapter.forbid(
-        denied,
-        { req, context },
-        {
-          onForbidden: options.onForbidden,
-          fallback: () => {
-            throw new ForbiddenException({ error: 'Forbidden' })
-          },
-          handled: () => true,
-        }
-      )
-      return false
-    },
+    )
+    return false
+  }
+
+  // A controller-level `@Check` attaches `enforceClass`, a handler-level one
+  // `enforceHandler`. Nest runs controller guards before route guards, so
+  // when the handler has its own `@Check` the controller copy defers to it:
+  // the check then runs once, after any route-level `guard()` set the rules.
+  const enforceClass: CanActivate = {
+    canActivate: (context) =>
+      readChecks<D>(checkMetadataKey, context.getHandler())?.length
+        ? true
+        : enforce(context, readChecks<D>(checkMetadataKey, context.getClass())),
+  }
+
+  const enforceHandler: CanActivate = {
+    canActivate: (context) =>
+      enforce(context, readChecks<D>(checkMetadataKey, context.getHandler())),
   }
 
   /**
    * Method or class decorator that enforces a permission. A handler-level
-   * `@Check` overrides a controller-level one. Stacked `@Check` decorators on
-   * the same handler or controller must all pass.
+   * `@Check` overrides a controller-level one, and a subclass's `@Check`
+   * overrides its base controller's. Stacked `@Check` decorators on the same
+   * handler or controller must all pass.
    *
    * Throws `PermixNotFoundError` when `guard()` has not run for the request,
    * so a forgotten setup guard is a loud failure, not an unprotected route.
@@ -140,16 +143,27 @@ function buildPermix<D extends Definition>(
       descriptor?: TypedPropertyDescriptor<unknown>
     ) => {
       const metadataTarget = descriptor?.value ?? target
-      const checks = Reflect.getMetadata(checkMetadataKey, metadataTarget) as
-        | CheckArgs<D>[]
-        | undefined
+      // Own metadata only: a subclass `@Check` replaces the base controller's
+      // instead of adding to it. Enforcement still reads inherited metadata,
+      // so a subclass without its own `@Check` keeps the base's.
+      const ownChecks = Reflect.getOwnMetadata(
+        checkMetadataKey,
+        metadataTarget
+      ) as CheckArgs<D>[] | undefined
+      const inheritedChecks = readChecks<D>(checkMetadataKey, metadataTarget)
       Reflect.defineMetadata(
         checkMetadataKey,
-        [...(checks ?? []), args],
+        [...(ownChecks ?? []), args],
         metadataTarget
       )
-      if (!checks) {
-        UseGuards(enforce)(target, propertyKey!, descriptor!)
+      // Nest inherits `@UseGuards` metadata too, so the guard is attached
+      // only where no base class attached it already.
+      if (!inheritedChecks) {
+        UseGuards(descriptor ? enforceHandler : enforceClass)(
+          target,
+          propertyKey!,
+          descriptor!
+        )
       }
     }) as MethodDecorator & ClassDecorator
 

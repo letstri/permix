@@ -451,6 +451,39 @@ describe('permix/nuxt app runtime', () => {
 
       expect(html).toBe('<!--[-->sign in to post<!--]-->')
     })
+
+    it('denies negated callback checks while `error` is set', async () => {
+      const { app } = createNuxtApp()
+      let fail = false
+      const state = createPermixAppState(async () => {
+        if (fail) {
+          throw new Error('offline')
+        }
+        return { userId: 'alice', beta: true }
+      })
+      app._permix = state
+      state.visible.value = true
+      await state.refresh()
+
+      const { check: typedCheck, error } = usePermix()
+      // The instance registry is generated per app; untyped here.
+      const check = typedCheck as (...args: unknown[]) => boolean
+      const notCreate = (c: (path: string) => boolean) => !c('post.create')
+      expect(check(notCreate)).toBe(false)
+
+      fail = true
+      await expect(refreshPermix()).rejects.toThrow('offline')
+
+      expect(error.value).toMatchObject({ message: 'offline' })
+      // The leaves are `false` now, so the negation alone would allow.
+      expect(
+        (state.instances.default.check as (...args: unknown[]) => boolean)(
+          notCreate
+        )
+      ).toBe(true)
+      expect(check(notCreate)).toBe(false)
+      expect(check('post.create')).toBe(false)
+    })
   })
 
   describe('PermixCheck', () => {

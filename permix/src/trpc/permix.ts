@@ -68,10 +68,25 @@ export interface PermixOptions<
 type TrpcContext<D extends Definition, Key extends string> = {
   [P in Key]: PermixCore<D>
 }
-type TrpcRootContext<D extends Definition, Key extends string> =
-  TrpcContext<D, Key> extends (...args: any[]) => infer TReturn
+/**
+ * The context `checkMiddleware` requires: the Permix slot plus the `Context`
+ * `onForbidden` is typed with. The default `Record<string, unknown>` adds
+ * nothing (intersecting it would reject procedures whose context is an
+ * interface), so any procedure accepts the default factory's middleware.
+ */
+type TrpcRequiredContext<
+  D extends Definition,
+  Key extends string,
+  Context extends object,
+> = TrpcContext<D, Key> & (string extends keyof Context ? unknown : Context)
+type TrpcRootContext<
+  D extends Definition,
+  Key extends string,
+  Context extends object,
+> =
+  TrpcRequiredContext<D, Key, Context> extends (...args: any[]) => infer TReturn
     ? Awaited<TReturn>
-    : TrpcContext<D, Key>
+    : TrpcRequiredContext<D, Key, Context>
 
 function buildPermix<
   D extends Definition,
@@ -88,7 +103,7 @@ function buildPermix<
     (ctx, key) => ctx[key]
   )
 
-  const t = initTRPC.context<TrpcContext<D, Key>>().create()
+  const t = initTRPC.context<TrpcRequiredContext<D, Key, Context>>().create()
 
   function setupContext(rules: Rules<D>): TrpcContext<D, Key> {
     return { [key]: adapter.create(rules) } as TrpcContext<D, Key>
@@ -130,7 +145,7 @@ function buildPermix<
         },
       })) as Awaited<ReturnType<typeof next>>
     }) as TRPCMiddlewareBuilder<
-      TrpcRootContext<D, Key>,
+      TrpcRootContext<D, Key, Context>,
       object,
       unknown,
       unknown

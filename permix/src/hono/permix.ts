@@ -55,18 +55,28 @@ function buildPermix<D extends Definition, E extends Env>(
     })
   }
 
-  function checkMiddleware<ME extends Env = E>(
+  /**
+   * Middleware that denies the request unless the check passes. A per-call
+   * `Env` must extend the factory's `Env`, which types `onForbidden`.
+   */
+  function checkMiddleware<ME extends E = E>(
     ...args: CheckArgs<D>
   ): MiddlewareHandler<ME> {
     return createMiddleware<ME>(async (c, next) => {
       if (!adapter.getOrThrow(c).check(...args)) {
         return await adapter.forbid(
           args,
-          // `onForbidden` is typed with the factory's `Env`.
+          // `ME` extends the factory's `Env`, which types `onForbidden`.
           { c: c as Context as Context<E> },
           {
             onForbidden: options.onForbidden,
-            fallback: ({ c }) => c.json({ error: 'Forbidden' }, 403),
+            fallback: ({ c }) => {
+              // Assign rather than only return: once `onForbidden` assigns
+              // `c.res`, the context is finalized and Hono ignores a returned
+              // response.
+              c.res = c.json({ error: 'Forbidden' }, 403)
+              return c.res
+            },
             handled: (result) => result instanceof Response,
           }
         )

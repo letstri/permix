@@ -5,7 +5,7 @@ import { Socket } from 'node:net'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { ValidateDefinition } from '../core'
-import { PermixNotFoundError } from '../core'
+import { PermixError, PermixNotFoundError } from '../core'
 import { createPermix } from './permix'
 
 interface Post {
@@ -543,6 +543,98 @@ describe('error handling', () => {
     expect(next).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'forwarded' })
     )
+  })
+
+  it('should wrap a falsy value thrown by a rule in an Error for next', async () => {
+    const permix = createPermix<PostWithData>()
+    const req = createMockRequest()
+    const res = createMockResponse()
+
+    await permix.setupMiddleware({
+      post: {
+        create: () => {
+          // oxlint-disable-next-line no-throw-literal -- the case under test
+          throw undefined
+        },
+      },
+    })(req, res, () => {})
+
+    const next = createMockNext()
+    await permix.checkMiddleware('post.create', { id: '1', authorId: '1' })(
+      req,
+      res,
+      next
+    )
+
+    expect(next).toHaveBeenCalledOnce()
+    const [error] = next.mock.calls[0]
+    expect(error).toBeInstanceOf(PermixError)
+    expect(error).toHaveProperty('cause', undefined)
+  })
+
+  it('should wrap a falsy value thrown by the setup callback in an Error for next', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+    const next = createMockNext()
+    const failure = new Error('kept')
+
+    await permix.setupMiddleware(() => {
+      // oxlint-disable-next-line no-throw-literal -- the case under test
+      throw null
+    })(createMockRequest(), createMockResponse(), next)
+    await permix.setupMiddleware(() => {
+      throw failure
+    })(createMockRequest(), createMockResponse(), next)
+
+    expect(next).toHaveBeenCalledTimes(2)
+    expect(next.mock.calls[0][0]).toBeInstanceOf(PermixError)
+    expect(next.mock.calls[0][0]).toHaveProperty('cause', null)
+    // Error objects are forwarded unchanged.
+    expect(next.mock.calls[1][0]).toBe(failure)
+  })
+
+  it('should wait for a next(err) that onForbidden does not return', async () => {
+    const events: string[] = []
+    const permix = createPermix<PermissionsDefinition>({
+      onForbidden: ({ next }) => {
+        void next(new Error('forwarded'))
+      },
+    })
+    const req = createMockRequest()
+    const res = createMockResponse()
+
+    await permix.setupMiddleware(denied)(req, res, () => {})
+
+    const next = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      events.push('error handler done')
+    })
+    await permix.checkMiddleware('post.read')(req, res, next)
+    events.push('middleware done')
+
+    expect(next).toHaveBeenCalledOnce()
+    expect(events).toStrictEqual(['error handler done', 'middleware done'])
+    expect(res.end).not.toHaveBeenCalled()
+  })
+
+  it('should surface a rejection of a next(err) that onForbidden does not return', async () => {
+    const permix = createPermix<PermissionsDefinition>({
+      onForbidden: ({ next }) => {
+        void next(new Error('forwarded'))
+      },
+    })
+    const req = createMockRequest()
+    const res = createMockResponse()
+
+    await permix.setupMiddleware(denied)(req, res, () => {})
+
+    const next = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      throw new Error('error handler failed')
+    })
+    await expect(
+      permix.checkMiddleware('post.read')(req, res, next)
+    ).rejects.toThrow('error handler failed')
+    expect(next).toHaveBeenCalledOnce()
   })
 
   it('should not re-forward errors thrown by next itself', async () => {

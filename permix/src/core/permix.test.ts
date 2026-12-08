@@ -849,6 +849,41 @@ describe('deep rules', () => {
     })
   })
 
+  describe('throwing hooks', () => {
+    it('should still fire ready and notify subscribers, then rethrow', () => {
+      const permix = createPermix<{ post: ['read'] }>()
+      const ready = vi.fn()
+      const listener = vi.fn()
+      permix.hook('setup', () => {
+        throw new Error('setup hook failed')
+      })
+      permix.hook('ready', ready)
+      permix.subscribe(listener)
+
+      expect(() => {
+        permix.setup({ post: { read: true } })
+      }).toThrow('setup hook failed')
+      expect(ready).toHaveBeenCalledOnce()
+      expect(listener).toHaveBeenCalledOnce()
+      expect(permix.isReady()).toBe(true)
+      expect(permix.check('post.read')).toBe(true)
+    })
+
+    it('should rethrow the first error when several steps throw', () => {
+      const permix = createPermix<{ post: ['read'] }>()
+      permix.hook('setup', () => {
+        throw new Error('first')
+      })
+      permix.hook('ready', () => {
+        throw new Error('second')
+      })
+
+      expect(() => {
+        permix.setup({ post: { read: true } })
+      }).toThrow('first')
+    })
+  })
+
   describe('malformed input', () => {
     it('should throw PermixRuleNotDefinedError for a non-string path', () => {
       const permix = createPermix<{ post: ['read'] }>({ post: { read: true } })

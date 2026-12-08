@@ -108,6 +108,40 @@ describe('components', () => {
     })
   })
 
+  it('renders `state` first like the server, then the rules from setup()', () => {
+    const permix = createPermix<{ post: ['create'] }>({
+      post: { create: false },
+    })
+    const rendered: string[] = []
+
+    const TestComponent = () => {
+      const { check } = usePermix(permix)
+      return (
+        <div>
+          {(() => {
+            const value = String(check('post.create'))
+            rendered.push(value)
+            return value
+          })()}
+        </div>
+      )
+    }
+
+    const { container } = render(() => (
+      <PermixProvider permix={permix}>
+        <PermixHydrate state={{ post: { create: true } }}>
+          <TestComponent />
+        </PermixHydrate>
+      </PermixProvider>
+    ))
+
+    // The first render uses `state`, like the server (see
+    // hydrate.ssr.test.ts), so hydration matches its markup.
+    expect(rendered[0]).toBe('true')
+    expect(container.firstChild).toHaveTextContent('false')
+    expect(permix.getRules()).toStrictEqual({ post: { create: false } })
+  })
+
   it('ignores a new state once setup() has run', async () => {
     type Definition = ValidateDefinition<{
       post: [{ name: 'edit'; type: { authorId: string } }]

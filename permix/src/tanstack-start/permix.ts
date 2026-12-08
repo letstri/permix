@@ -36,8 +36,8 @@ export interface MiddlewareContext {
 export interface PermixOptions<D extends Definition> {
   /**
    * Called when a `checkMiddleware` denies the request. By default a
-   * `PermixForbiddenError` (with `status: 403`) is thrown, so the caller gets
-   * a `403` response.
+   * `PermixForbiddenError` (with `status: 403`) is thrown and the server
+   * function's HTTP response status is set to `403`.
    *
    * Throw a `redirect()` / `Response`, or your own error here to customise the
    * behaviour.
@@ -71,6 +71,31 @@ type CheckMiddlewareResult = FunctionServerResultWithContext<
   undefined,
   undefined
 >
+
+/**
+ * TanStack Start catches what function middleware throws and serializes it
+ * with the response status, `200` unless set, so the `status` on
+ * `PermixForbiddenError` is not read there. Set `403` when the request is the
+ * HTTP call of this server function, not a page that called it during SSR.
+ *
+ * `@tanstack/react-start/server` is server-only: a static import would pull
+ * it into client bundles, so it is loaded when a denial happens.
+ */
+async function setForbiddenStatus(serverFnId: string | undefined) {
+  if (!serverFnId) {
+    return
+  }
+  try {
+    const { getRequest, setResponseStatus } =
+      await import('@tanstack/react-start/server')
+    const { pathname } = new URL(getRequest().url)
+    if (pathname.split('/').includes(serverFnId)) {
+      setResponseStatus(403)
+    }
+  } catch {
+    // Outside the Start server runtime there is no response to update.
+  }
+}
 
 function buildPermix<D extends Definition>(
   key: string,
@@ -159,7 +184,11 @@ function buildPermix<D extends Definition>(
    */
   function checkMiddleware(...args: CheckArgs<D>): CheckMiddleware {
     return createMiddleware({ type: 'function' }).server(
-      async ({ next, context }): Promise<CheckMiddlewareResult> => {
+      async ({
+        next,
+        context,
+        serverFnMeta,
+      }): Promise<CheckMiddlewareResult> => {
         if (adapter.getOrThrow(context).check(...args)) {
           return await next()
         }
@@ -171,7 +200,8 @@ function buildPermix<D extends Definition>(
           { next },
           {
             onForbidden: options.onForbidden,
-            fallback: () => {
+            fallback: async () => {
+              await setForbiddenStatus(serverFnMeta?.id)
               throw new PermixForbiddenError()
             },
           }

@@ -1,7 +1,7 @@
 import type { Handler, NextFunction, Request, Response } from 'express'
 
 import { PermixNotFoundError } from '../core'
-import { createAdapter } from '../core/adapter'
+import { createAdapter, toNextError } from '../core/adapter'
 import type { CheckArgs, CheckContext } from '../core/check'
 import type { Definition } from '../core/definitions'
 import type { Rules } from '../core/permix'
@@ -54,7 +54,7 @@ function buildPermix<D extends Definition>(
           await adapter.setup(callbackOrRules, { req, res })
         )
       } catch (error) {
-        next(error)
+        next(toNextError(error))
         return
       }
       next()
@@ -87,7 +87,7 @@ function buildPermix<D extends Definition>(
           return
         }
       } catch (error) {
-        next(error)
+        next(toNextError(error))
         return
       }
 

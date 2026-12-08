@@ -127,7 +127,10 @@ function buildPermix<D extends Definition>(
             fallback: ({ reply }) => {
               reply.status(403).send({ error: 'Forbidden' })
             },
-            handled: () => responded || reply.sent,
+            // Without `onForbidden` the fallback already sent the 403; while an
+            // async `onSend` is pending `reply.sent` is still `false`, so
+            // checking it would send a second response.
+            handled: () => !onForbidden || responded || reply.sent,
           }
         )
         // Returning the reply makes Fastify wait for the response instead of

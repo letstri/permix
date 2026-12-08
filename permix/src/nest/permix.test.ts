@@ -12,6 +12,7 @@ import {
   Module,
   Post,
   Req,
+  UseGuards,
 } from '@nestjs/common'
 import { APP_GUARD } from '@nestjs/core'
 import type { NestFastifyApplication } from '@nestjs/platform-fastify'
@@ -648,6 +649,93 @@ describe('permix/nest', () => {
       const response = await request(nestApp.getHttpServer()).get('/posts')
 
       expect(response.status).toBe(200)
+      expect(checks).toHaveBeenCalledOnce()
+      expect(checks).toHaveBeenCalledWith({ path: 'post.read' })
+    })
+
+    it('should enforce handler checks against rules a route-level guard set after a class Check', async () => {
+      const checks = vi.fn()
+      const scoped = createPermix<PermissionsDefinition>()
+      scoped.hook('check', checks)
+
+      @Controller('posts')
+      @scoped.Check('post.read')
+      class PostsController {
+        @Get()
+        @scoped.Check('post.read')
+        @UseGuards(scoped.guard(denied))
+        read() {
+          return { ok: true }
+        }
+      }
+
+      @Module({
+        controllers: [PostsController],
+        providers: [
+          {
+            provide: APP_GUARD,
+            useValue: scoped.guard({
+              post: { create: true, read: true, update: true },
+              user: { delete: true },
+            }),
+          },
+        ],
+      })
+      class AppModule {}
+
+      const nestApp = await createApp(AppModule)
+      const response = await request(nestApp.getHttpServer()).get('/posts')
+
+      expect(response.status).toBe(403)
+      expect(checks).toHaveBeenCalledOnce()
+    })
+
+    it('should let a subclass Check replace the base controller Check', async () => {
+      const checks = vi.fn()
+      const scoped = createPermix<PermissionsDefinition>()
+      scoped.hook('check', checks)
+
+      @scoped.Check('post.read')
+      class BaseController {
+        @Get()
+        list() {
+          return { ok: true }
+        }
+      }
+
+      @Controller('posts')
+      @scoped.Check('post.create')
+      class PostsController extends BaseController {}
+
+      @Controller('items')
+      class ItemsController extends BaseController {}
+
+      @Module({
+        controllers: [PostsController, ItemsController],
+        providers: [
+          {
+            provide: APP_GUARD,
+            useValue: scoped.guard({
+              post: { create: true, read: false, update: false },
+              user: { delete: false },
+            }),
+          },
+        ],
+      })
+      class AppModule {}
+
+      const nestApp = await createApp(AppModule)
+      const server = nestApp.getHttpServer()
+
+      const posts = await request(server).get('/posts')
+      expect(posts.status).toBe(200)
+      expect(checks).toHaveBeenCalledOnce()
+      expect(checks).toHaveBeenCalledWith({ path: 'post.create' })
+
+      checks.mockClear()
+      // A subclass without its own Check inherits the base controller's.
+      const items = await request(server).get('/items')
+      expect(items.status).toBe(403)
       expect(checks).toHaveBeenCalledOnce()
       expect(checks).toHaveBeenCalledWith({ path: 'post.read' })
     })

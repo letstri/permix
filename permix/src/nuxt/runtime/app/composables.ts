@@ -49,6 +49,11 @@ export function checkReactive(
   if (state.version.value === 0 || !state.visible.value || !permix.isReady()) {
     return false
   }
+  // A failed load leaves every leaf `false`, but a negated callback
+  // (`c => !c('post.create')`) would still pass: deny before evaluating.
+  if (state.error.value) {
+    return false
+  }
   try {
     return (permix.check as (...args: unknown[]) => boolean)(...args)
   } catch (error) {

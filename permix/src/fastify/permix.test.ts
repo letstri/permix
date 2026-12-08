@@ -423,7 +423,9 @@ describe('denied requests with async onSend hooks', () => {
   ) {
     const app = Fastify()
     let handlerRuns = 0
+    let onSendRuns = 0
     app.addHook('onSend', async (_request, _reply, payload) => {
+      onSendRuns++
       await new Promise((resolve) => setTimeout(resolve, 5))
       return payload
     })
@@ -436,21 +438,27 @@ describe('denied requests with async onSend hooks', () => {
         return { ok: true }
       }
     )
-    return { app, handlerRuns: () => handlerRuns }
+    return {
+      app,
+      handlerRuns: () => handlerRuns,
+      onSendRuns: () => onSendRuns,
+    }
   }
 
   it('should not run the route handler after the default 403', async () => {
-    const { app, handlerRuns } =
+    const { app, handlerRuns, onSendRuns } =
       await setupApp(createPermix<PermissionsDefinition>())
 
     const response = await app.inject({ method: 'POST', url: '/posts' })
 
     expect(response.statusCode).toBe(403)
     expect(handlerRuns()).toBe(0)
+    // The default 403 is sent once, not re-sent while `onSend` is pending.
+    expect(onSendRuns()).toBe(1)
   })
 
   it('should send only the custom onForbidden response', async () => {
-    const { app, handlerRuns } = await setupApp(
+    const { app, handlerRuns, onSendRuns } = await setupApp(
       createPermix<PermissionsDefinition>({
         onForbidden: ({ reply }) => {
           reply.status(401).send({ error: 'Custom' })
@@ -463,6 +471,7 @@ describe('denied requests with async onSend hooks', () => {
     expect(response.statusCode).toBe(401)
     expect(response.json()).toStrictEqual({ error: 'Custom' })
     expect(handlerRuns()).toBe(0)
+    expect(onSendRuns()).toBe(1)
   })
 })
 

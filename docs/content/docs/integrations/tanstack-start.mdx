@@ -142,7 +142,7 @@ export const getPostPageData = createServerFn()
 
 ## Forbidden response
 
-By default, a denied `checkMiddleware()` throws `PermixForbiddenError`, which carries `status: 403`, so TanStack Start answers with `403`. Pass `onForbidden` to throw something else, such as a redirect:
+By default, a denied `checkMiddleware()` throws `PermixForbiddenError` (with `status: 403`) and sets the server function's HTTP response status to `403`. Pass `onForbidden` to throw something else, such as a redirect:
 
 ```ts
 import { redirect } from '@tanstack/react-router'
@@ -180,16 +180,43 @@ export function getRouter() {
 
 Pass the instance at runtime as shown: typing the context alone leaves `context.permix` `undefined`.
 
-Then dehydrate the request's rules in a server function, since only the server has the request-scoped instance:
+Hydrated rules are booleans, so the browser needs the rules themselves to keep function rules like `post.update` working. Build them from the session in one pure helper that both sides import:
+
+```ts title="src/lib/permix.ts"
+import type { Rules } from 'permix'
+import type { Session } from './auth'
+
+export function rulesFor(
+  session: Session | null
+): Rules<PermissionsDefinition> {
+  return {
+    post: {
+      create: !!session,
+      read: true,
+      update: (post) => !!session && post?.authorId === session.userId,
+      delete: session?.role === 'admin',
+    },
+  }
+}
+```
+
+Use it in `src/start.ts` too, `permix.setupMiddleware(async ({ request }) => rulesFor(await getSession(request)))`, so the server and the browser never disagree.
+
+Then dehydrate the request's rules in a server function, since only the server has the request-scoped instance, and return the session that produced them:
 
 ```ts title="src/lib/permix.server.ts"
 import { createServerFn } from '@tanstack/react-start'
+import { getRequest } from '@tanstack/react-start/server'
+import { getSession } from './auth'
 import { permix } from './permix'
 
-export const getPermixState = createServerFn().handler(({ context }) =>
-  permix.dehydrate(context)
-)
+export const getPermixState = createServerFn().handler(async ({ context }) => ({
+  state: permix.dehydrate(context),
+  session: await getSession(getRequest()),
+}))
 ```
+
+The session is sent to the browser, so return only what `rulesFor` reads (here `userId` and `role`), never tokens.
 
 Hydrate the router instance in the root `beforeLoad`, which runs before every child `beforeLoad` and `loader` on the server and on client navigations. On the first client load, the router restores the SSR `beforeLoad` result without running it again, so `PermixHydrate` hydrates the browser instance from the returned `state`. Pass the same instance to `PermixProvider`:
 
@@ -199,7 +226,7 @@ import type { PermissionsDefinition } from '../lib/permix'
 import { createRootRouteWithContext, Outlet } from '@tanstack/react-router'
 import { PermixHydrate, PermixProvider } from 'permix/react'
 import { useLayoutEffect } from 'react'
-import { getClientRules } from '../lib/permissions'
+import { rulesFor } from '../lib/permix'
 import { getPermixState } from '../lib/permix.server'
 
 export interface RouterContext {
@@ -207,30 +234,32 @@ export interface RouterContext {
 }
 
 export const Route = createRootRouteWithContext<RouterContext>()({
-  beforeLoad: async ({ context, preload }) => {
-    const state = await getPermixState()
+  beforeLoad: async ({ abortController, context, preload }) => {
+    const { state, session } = await getPermixState()
 
-    // Hover preloads run beforeLoad too: don't replace the rules in use
-    if (!preload) {
+    // Hover preloads run beforeLoad too: don't replace the rules in use. Nor
+    // when a newer navigation superseded this one during the await: its older
+    // session would overwrite the newer rules.
+    if (!preload && !abortController.signal.aborted) {
       context.permix.hydrate(state)
       // hydrate() turns function rules into booleans; restore them
-      context.permix.setup(getClientRules())
+      context.permix.setup(rulesFor(session))
     }
 
-    return { state }
+    return { state, session }
   },
   component: RootComponent,
 })
 
 function RootComponent() {
-  const { permix, state } = Route.useRouteContext()
+  const { permix, state, session } = Route.useRouteContext()
 
   // On the first client load, restore the function rules PermixHydrate can't.
   // Later navigations set up in beforeLoad; PermixHydrate then ignores the
   // new `state`, because rules from `setup()` win once the instance is ready.
   useLayoutEffect(() => {
-    permix.setup(getClientRules())
-  }, [permix])
+    permix.setup(rulesFor(session))
+  }, [permix, session])
 
   return (
     <PermixProvider permix={permix}>

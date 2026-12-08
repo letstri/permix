@@ -35,12 +35,14 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       },
     ],
   }),
-  beforeLoad: async ({ context, preload }) => {
+  beforeLoad: async ({ abortController, context, preload }) => {
     const data = await getRootLoaderData()
 
     // `defaultPreload: 'intent'` runs `beforeLoad` on hover too. Don't touch
-    // the live instance for a preload that may never be navigated to.
-    if (!preload) {
+    // the live instance for a preload that may never be navigated to, nor for
+    // a navigation a newer one superseded (and aborted) during the `await`:
+    // its older session would overwrite the newer rules.
+    if (!preload && !abortController.signal.aborted) {
       context.permix.hydrate(data.state)
       // `hydrate()` only restores booleans; re-apply the rules so function
       // rules like `post.update` keep working after navigation.

@@ -67,7 +67,7 @@ http
 
 The setup callback receives `req` and `res`; Permix calls `next()` itself once the rules resolve. `setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work in the setup callback. `next` may be async: both middlewares await it.
 
-Every error goes to `next(error)`, as in Express: a `PermixNotFoundError` when `setupMiddleware` has not run for the request, and anything the setup callback, a rule or `onForbidden` throws or rejects with. Check the argument of `next` before serving the route. Permix calls `next` once per middleware and doesn't catch errors thrown by `next` itself: those reject the returned promise.
+Every error goes to `next(error)`, as in Express: a `PermixNotFoundError` when `setupMiddleware` has not run for the request, and anything the setup callback, a rule or `onForbidden` throws or rejects with (a falsy value such as `undefined` arrives wrapped in a `PermixError`, with the value as its `cause`). Check the argument of `next` before serving the route. Permix calls `next` once per middleware and doesn't catch errors thrown by `next` itself: those reject the returned promise.
 
 `getRules(req)` returns the current rules for the request, or `null` when `setupMiddleware` has not run.
 
@@ -99,7 +99,7 @@ const permix = createPermix<Definition>({
 })
 ```
 
-The handler receives `req`, `res`, `next`, the checked `path` (`null` for callback checks) and its `data`. Permix never calls `next()` after a denial, so your `onForbidden` must end the response: if it doesn't, the request hangs until the client times out.
+The handler receives `req`, `res`, `next`, the checked `path` (`null` for callback checks) and its `data`. Permix never calls `next()` after a denial, so your `onForbidden` must end the response: if it doesn't, the request hangs until the client times out. When it forwards with `next(error)`, the middleware waits for that call to settle, even if `onForbidden` doesn't return or await it.
 
 ## Hooks
 

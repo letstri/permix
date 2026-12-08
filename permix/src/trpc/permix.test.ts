@@ -559,6 +559,25 @@ describe('onForbidden params', () => {
     })
   })
 
+  it('should require the typed Context on procedures that use checkMiddleware', () => {
+    const permix = createPermix<Def, Context>({
+      onForbidden: ({ ctx }) => {
+        throw new TRPCError({ code: 'FORBIDDEN', message: ctx.user.id })
+      },
+    })
+
+    initTRPC
+      .context<{ tenant: string }>()
+      .create()
+      .procedure.use(({ next }) => next({ ctx: permix.setupContext(denied) }))
+      // @ts-expect-error the procedure context has no `user`
+      .use(permix.checkMiddleware('post.create'))
+
+    t.procedure
+      .use(({ next }) => next({ ctx: permix.setupContext(denied) }))
+      .use(permix.checkMiddleware('post.create'))
+  })
+
   it('should type next() and reject async non-next results', () => {
     createPermix<Def>({
       onForbidden: async ({ next }) => {

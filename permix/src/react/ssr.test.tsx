@@ -25,4 +25,22 @@ describe('permix react ssr', () => {
     expect(render(false)).toBe('denied')
     expect(permix.getRules()).toBeNull()
   })
+
+  it('renders `state` even when the provider instance is set up', () => {
+    // The browser's hydration pass renders `state` too, then `setup()` rules.
+    const permix = createPermix<{ post: ['read'] }>({ post: { read: false } })
+    const { Check } = createComponents(permix)
+
+    const html = renderToString(
+      <PermixProvider permix={permix}>
+        <PermixHydrate state={{ post: { read: true } }}>
+          <Check path="post.read" otherwise="denied">
+            allowed
+          </Check>
+        </PermixHydrate>
+      </PermixProvider>
+    )
+
+    expect(html).toBe('allowed')
+  })
 })

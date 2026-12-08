@@ -65,6 +65,17 @@ describe('permix solid ssr', () => {
     expect(html).toContain('cannot-read')
   })
 
+  it('renders `state` even when the provider instance is set up', () => {
+    // The browser's hydration pass renders `state` too, then `setup()` rules.
+    const permix = createPermix<Definition>({
+      post: { create: false, read: true },
+    })
+    const html = renderApp(permix, { post: { create: true, read: false } })
+
+    expect(html).toContain('true:false:false')
+    expect(html).toContain('can-create')
+  })
+
   it('keeps each render isolated from the module-level instance', () => {
     const permix = createPermix<Definition>()
 

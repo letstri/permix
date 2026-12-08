@@ -5,6 +5,7 @@ import {
   createRenderEffect,
   createSignal,
   onCleanup,
+  onMount,
   untrack,
 } from 'solid-js-v1'
 import { isServer } from 'solid-js-v1/web'
@@ -122,9 +123,47 @@ export function PermixHydrate<D extends Definition = any>(props: {
     })
   })
 
+  // The server always renders `state` (it can't know what the browser set
+  // up), so when the instance is already set up, the first render still uses
+  // `state` from a render-local instance to match the server markup, and the
+  // provider's instance stays untouched. Once mounted, the subtree switches to
+  // the provider's instance and its `setup()` rules. Solid 1 has no public
+  // hydration flag, so client-only renders take this branch too.
+  if (context.permix.isReady()) {
+    const local = createPermix<D>()
+    local.hydrate(untrack(() => props.state))
+    const [mounted, setMounted] = createSignal(false)
+    onMount(() => {
+      setMounted(true)
+    })
+    return provide(
+      switchContext(mounted, context, createPermixContext(local)),
+      props
+    )
+  }
+
   // Re-provide the same context so the component tree (and with it Solid's
   // hydration keys) matches the server render, which adds a provider here.
   return provide(context, props)
+}
+
+/** `live` once `useLive()` is `true`, `initial` before. */
+function switchContext(
+  useLive: () => boolean,
+  live: PermixContext<any>,
+  initial: PermixContext<any>
+): PermixContext<any> {
+  return {
+    get permix() {
+      return useLive() ? live.permix : initial.permix
+    },
+    get isReady() {
+      return useLive() ? live.isReady : initial.isReady
+    },
+    get rules() {
+      return useLive() ? live.rules : initial.rules
+    },
+  }
 }
 
 export type CheckProps<D extends Definition, P extends RulesPaths<D>> = {

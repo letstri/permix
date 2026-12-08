@@ -93,13 +93,16 @@ export function createPermix<D extends Definition>(
 
       if (options.onForbidden) {
         await options.onForbidden({ ctx, ...createCheckContext<D>(...args) })
+        // The handler responded: keep its body
+        if (ctx.body !== undefined) {
+          return
+        }
       }
 
-      // Fail closed: if onForbidden set no body, Koa would answer 404
-      if (ctx.body === undefined) {
-        ctx.status = 403
-        ctx.body = { error: 'Forbidden' }
-      }
+      // Fail closed: without a body Koa would answer 404, and a body set
+      // upstream (before `next()`) must not stand in for the denial
+      ctx.status = 403
+      ctx.body = { error: 'Forbidden' }
     }
   }
 

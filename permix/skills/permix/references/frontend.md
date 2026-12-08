@@ -288,13 +288,15 @@ The `PermixHydrate` type argument is optional (React and Solid); it checks `stat
 
 Run client `permix.setup(...)` where you restore the session (e.g. after `PermixHydrate` mounts or in the same auth effect).
 
-**`setup()` wins over re-hydration.** `PermixHydrate` (React, Vue, Svelte, Solid) only hydrates while the instance is not ready: a new `state` before `setup()` hydrates again, but once `setup()` has run, `state` changes (new loader data, router context, refetch) are ignored, so function rules are never replaced with booleans. To change permissions later, call `setup()` again — key it on the session, not on the state:
+**`setup()` wins over re-hydration.** `PermixHydrate` (React, Vue, Svelte, Solid) only hydrates while the instance is not ready: a new `state` before `setup()` hydrates again, but once `setup()` has run, `state` changes (new loader data, router context, refetch) are ignored, so function rules are never replaced with booleans. To change permissions later, call `setup()` again — key it on the session, not on the state. Run it once the session has loaded, **including for guests** (`rulesFor(null)`): skipping `setup()` on logout leaves the previous user's rules in place, because `PermixHydrate` no longer applies the new `state`:
 
 ```tsx
 useEffect(() => {
-  if (session) permix.setup(rulesFor(session))
-}, [session])
+  if (!isSessionLoading) permix.setup(rulesFor(session)) // `session` may be `null`
+}, [session, isSessionLoading])
 ```
+
+If the instance is already set up when the page hydrates, `PermixHydrate` still renders the hydration pass from `state` (what the server rendered, so the markup matches), then switches to the `setup()` rules.
 
 A direct `permix.hydrate()` call (e.g. in a TanStack Start root `beforeLoad`) still always replaces the rules, so follow it with `setup()`.
 

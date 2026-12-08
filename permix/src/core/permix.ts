@@ -374,6 +374,29 @@ export function createPermix<D extends Definition>(
     }
   }
 
+  /**
+   * Run every step of a committed state change even if one throws, so a
+   * throwing hook can't swallow the `ready` event or leave subscribers on a
+   * stale snapshot. Rethrows the first error afterwards.
+   */
+  function runAll(steps: (() => void)[]) {
+    let failed = false
+    let firstError: unknown
+    for (const step of steps) {
+      try {
+        step()
+      } catch (error) {
+        if (!failed) {
+          failed = true
+          firstError = error
+        }
+      }
+    }
+    if (failed) {
+      throw firstError
+    }
+  }
+
   return {
     setup(r) {
       const becameReady = !ready
@@ -385,11 +408,17 @@ export function createPermix<D extends Definition>(
       if (becameReady) {
         resolveReady()
       }
-      hooks.callHook('setup')
-      if (becameReady) {
-        hooks.callHook('ready')
-      }
-      notify()
+      runAll([
+        () => {
+          hooks.callHook('setup')
+        },
+        () => {
+          if (becameReady) {
+            hooks.callHook('ready')
+          }
+        },
+        notify,
+      ])
     },
     check(...args: CheckArgs<D>): boolean {
       const context = createCheckContext<D>(...args)
@@ -405,8 +434,12 @@ export function createPermix<D extends Definition>(
     hydrate(state) {
       rules = hydrateRules(state)
       snapshot = { rules, isReady: ready }
-      hooks.callHook('setup')
-      notify()
+      runAll([
+        () => {
+          hooks.callHook('setup')
+        },
+        notify,
+      ])
     },
     template(rules) {
       return createTemplate(rules)

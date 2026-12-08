@@ -1,4 +1,6 @@
 import { act, render, renderHook, waitFor } from '@testing-library/react'
+import { act as reactAct } from 'react'
+import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
 
@@ -96,6 +98,75 @@ describe('components', () => {
     await waitFor(() => {
       expect(container.firstChild).toHaveTextContent('true')
     })
+  })
+
+  it('hydrates with the server state, then switches to the rules from setup()', async () => {
+    type Definition = ValidateDefinition<{ post: ['create'] }>
+    const Probe = () => {
+      const { check } = usePermix<Definition>()
+      return <span>{String(check('post.create'))}</span>
+    }
+    const App = ({
+      permix,
+      state,
+    }: {
+      permix: ReturnType<typeof createPermix<Definition>>
+      state: DehydratedState<Definition>
+    }) => (
+      <PermixProvider permix={permix}>
+        <PermixHydrate<Definition> state={state}>
+          <Probe />
+        </PermixHydrate>
+      </PermixProvider>
+    )
+
+    // Server: a render-local instance renders `state`, whatever the
+    // provider's instance holds.
+    vi.stubGlobal('window', undefined)
+    let html: string
+    try {
+      const server = createPermix<Definition>({ post: { create: false } })
+      html = renderToString(
+        <App permix={server} state={{ post: { create: true } }} />
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    expect(html).toBe('<span>true</span>')
+
+    // Browser: the instance is set up before hydration.
+    const permix = createPermix<Definition>()
+    permix.setup({ post: { create: false } })
+    const container = document.createElement('div')
+    container.innerHTML = html
+    document.body.append(container)
+    onTestFinished(() => {
+      container.remove()
+    })
+
+    const onRecoverableError = vi.fn()
+    let root!: ReturnType<typeof hydrateRoot>
+    await reactAct(async () => {
+      root = hydrateRoot(
+        container,
+        <App permix={permix} state={{ post: { create: true } }} />,
+        { onRecoverableError }
+      )
+    })
+    onTestFinished(() => {
+      root.unmount()
+    })
+
+    // The hydration pass matched the server markup, then `setup()` won.
+    expect(onRecoverableError).not.toHaveBeenCalled()
+    expect(container.innerHTML).toBe('<span>false</span>')
+
+    // Later `state` updates don't override `setup()` either.
+    await reactAct(async () => {
+      root.render(<App permix={permix} state={{ post: { create: true } }} />)
+    })
+    expect(container.innerHTML).toBe('<span>false</span>')
+    expect(permix.getRules()).toStrictEqual({ post: { create: false } })
   })
 
   it('should ignore a new hydrated state once setup() has run', async () => {

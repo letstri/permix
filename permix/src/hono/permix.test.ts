@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import type { MiddlewareHandler } from 'hono'
 import { createMiddleware } from 'hono/factory'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
@@ -404,6 +405,55 @@ describe('fail closed', () => {
   })
 })
 
+describe('onForbidden assigning c.res', () => {
+  it('should respond with the default 403 when onForbidden assigns c.res and returns nothing', async () => {
+    const permix = createPermix<PermissionsDefinition>({
+      onForbidden: ({ c }) => {
+        c.res = new Response('ok')
+      },
+    })
+    const app = new Hono()
+    let handled = false
+    app.use(
+      permix.setupMiddleware({
+        post: { create: false, read: false, update: false },
+        user: { delete: false },
+      })
+    )
+    app.post('/posts', permix.checkMiddleware('post.create'), (c) => {
+      handled = true
+      return c.json({ success: true })
+    })
+
+    const res = await app.request('/posts', { method: 'POST' })
+
+    expect(handled).toBe(false)
+    expect(res.status).toBe(403)
+    await expect(res.json()).resolves.toStrictEqual({ error: 'Forbidden' })
+  })
+
+  it('should keep a Response returned by onForbidden', async () => {
+    const permix = createPermix<PermissionsDefinition>({
+      onForbidden: ({ c }) => c.text('Nope', 401),
+    })
+    const app = new Hono()
+    app.use(
+      permix.setupMiddleware({
+        post: { create: false, read: false, update: false },
+        user: { delete: false },
+      })
+    )
+    app.post('/posts', permix.checkMiddleware('post.create'), (c) =>
+      c.json({ success: true })
+    )
+
+    const res = await app.request('/posts', { method: 'POST' })
+
+    expect(res.status).toBe(401)
+    await expect(res.text()).resolves.toBe('Nope')
+  })
+})
+
 describe('onForbidden non-Response result', () => {
   it('should respond with the default 403 when onForbidden returns null', async () => {
     const permix = createPermix<PermissionsDefinition>({
@@ -546,6 +596,26 @@ describe('typed Env', () => {
         }
       })
     )
+  })
+
+  it('should only accept a per-call Env that extends the factory Env', () => {
+    interface OtherEnv {
+      Variables: { tenant: string }
+    }
+    interface WiderEnv {
+      Variables: { user: { id: string }; tenant: string }
+    }
+    const typed = createPermix<PermissionsDefinition, AppEnv>()
+    const untyped = createPermix<PermissionsDefinition>()
+
+    // @ts-expect-error `onForbidden` is typed with `AppEnv`, unrelated here
+    typed.checkMiddleware<OtherEnv>('post.create')
+    typed.checkMiddleware<WiderEnv>('post.create')
+    typed.checkMiddleware<AppEnv>('post.create')
+    // The default `any` factory Env accepts any explicit per-call Env.
+    expectTypeOf(
+      untyped.checkMiddleware<OtherEnv>('post.create')
+    ).toEqualTypeOf<MiddlewareHandler<OtherEnv>>()
   })
 
   it('should keep contextKey factories typed with the Env', () => {

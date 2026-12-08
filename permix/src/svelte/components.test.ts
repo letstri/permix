@@ -1,5 +1,6 @@
-import { render, waitFor } from '@testing-library/svelte'
+import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import type { Snippet } from 'svelte'
+import { tick } from 'svelte'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import { createPermix } from '../core'
@@ -7,6 +8,8 @@ import CreateApp from './__fixtures__/CreateApp.svelte'
 import EditApp from './__fixtures__/EditApp.svelte'
 import HydrateApp from './__fixtures__/HydrateApp.svelte'
 import HydrateEditApp from './__fixtures__/HydrateEditApp.svelte'
+import HydrateLogApp from './__fixtures__/HydrateLogApp.svelte'
+import HydrateSwapApp from './__fixtures__/HydrateSwapApp.svelte'
 import ReadApp from './__fixtures__/ReadApp.svelte'
 import ReverseApp from './__fixtures__/ReverseApp.svelte'
 import { createComponents } from './components'
@@ -77,6 +80,59 @@ describe('components', () => {
     await rerender({ permix, state: { post: { create: false, read: false } } })
 
     expect(getByTestId('create')).toHaveTextContent('false')
+  })
+
+  it('renders `state` first like the server, then the rules from setup()', async () => {
+    const permix = createPermix<{ post: ['create', 'read'] }>()
+    permix.setup({ post: { create: false, read: false } })
+
+    const rendered: string[] = []
+    const log = (create: string) => {
+      rendered.push(create)
+    }
+
+    const { getByTestId, rerender } = render(HydrateLogApp, {
+      props: { permix, state: { post: { create: true, read: false } }, log },
+    })
+    await tick()
+
+    // The first render uses `state`, like the server (see
+    // hydrate.ssr.test.ts), so hydration matches its markup.
+    expect(rendered[0]).toBe('true')
+    expect(getByTestId('create')).toHaveTextContent('false')
+
+    // Later `state` updates don't override `setup()` either.
+    await rerender({
+      permix,
+      state: { post: { create: true, read: true } },
+      log,
+    })
+    expect(getByTestId('create')).toHaveTextContent('false')
+    expect(permix.getRules()).toStrictEqual({
+      post: { create: false, read: false },
+    })
+  })
+
+  it('hydrates a swapped provider instance when `state` is unchanged', async () => {
+    const first = createPermix<{ post: ['create', 'read'] }>()
+    const second = createPermix<{ post: ['create', 'read'] }>()
+
+    const { getByTestId } = render(HydrateSwapApp, {
+      props: {
+        first,
+        second,
+        dehydrated: { post: { create: true, read: false } },
+      },
+    })
+
+    expect(getByTestId('create')).toHaveTextContent('true')
+
+    await fireEvent.click(getByTestId('swap'))
+
+    expect(second.getRules()).toStrictEqual({
+      post: { create: true, read: false },
+    })
+    expect(getByTestId('create')).toHaveTextContent('true')
   })
 
   it('ignores a new state once setup() has run', async () => {

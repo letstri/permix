@@ -64,6 +64,19 @@ type OrpcPermixContext<D extends Definition, Key extends string> = {
   [P in Key]: PermixCore<D>
 }
 
+/**
+ * The context `checkMiddleware` requires: the Permix slot plus the `Context`
+ * `onForbidden` is typed with. The default `Record<string, unknown>` adds
+ * nothing (intersecting it would reject procedures whose context is an
+ * interface), so any procedure accepts the default factory's middleware.
+ */
+type OrpcRequiredContext<
+  D extends Definition,
+  Key extends string,
+  Context extends OrpcContext,
+> = OrpcPermixContext<D, Key> &
+  (string extends keyof Context ? unknown : Context)
+
 function buildPermix<
   D extends Definition,
   Key extends string,
@@ -79,7 +92,7 @@ function buildPermix<
     (context, key) => context[key]
   )
 
-  const plugin = os.$context<OrpcPermixContext<D, Key>>()
+  const plugin = os.$context<OrpcRequiredContext<D, Key, Context>>()
 
   function setupContext(rules: Rules<D>): OrpcPermixContext<D, Key> {
     return { [key]: adapter.create(rules) } as OrpcPermixContext<D, Key>

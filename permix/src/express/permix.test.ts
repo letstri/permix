@@ -652,3 +652,41 @@ describe('contextKey typing', () => {
     expect(events).toStrictEqual(['scoped'])
   })
 })
+
+describe('falsy thrown values', () => {
+  it('should not let a rule that throws undefined reach the route', async () => {
+    const permix = createPermix<PermissionsDefinition>()
+    const app = express()
+    let reached = false
+    const errors: unknown[] = []
+
+    app.use(
+      permix.setupMiddleware({
+        post: {
+          create: () => {
+            // oxlint-disable-next-line no-throw-literal -- reproduces untyped code
+            throw undefined
+          },
+          read: true,
+          update: true,
+        },
+        user: { delete: true },
+      })
+    )
+    app.post('/posts', permix.checkMiddleware('post.create'), (_req, res) => {
+      reached = true
+      res.json({ ok: true })
+    })
+    const onError: ErrorRequestHandler = (error, _req, res, _next) => {
+      errors.push(error)
+      res.status(500).json({ error: 'failed' })
+    }
+    app.use(onError)
+
+    const response = await request(app).post('/posts')
+
+    expect(reached).toBe(false)
+    expect(response.status).toBe(500)
+    expect(errors[0]).toBeInstanceOf(Error)
+  })
+})

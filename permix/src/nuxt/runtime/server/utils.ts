@@ -20,8 +20,9 @@ export interface PermixRequestState {
    */
   tryContext: () => Promise<{ context: unknown } | undefined>
   /**
-   * A request-scoped instance. Never set up (every check denies) when the
-   * resolver or the rules throw. Rejects for an unknown instance name.
+   * A request-scoped instance. Never set up when the resolver or the rules
+   * throw: `isReady()` is `false` and every check returns `false`. Rejects for
+   * an unknown instance name.
    */
   get: (name: string) => Promise<Permix<Definition>>
 }
@@ -87,13 +88,11 @@ export function createPermixRequestState(
             )
           )
         }
-        // Fail closed: an instance that is not set up denies every check, so
-        // `requirePermission` answers 403 instead of 500.
         instance = state.tryContext().then((resolved) => {
-          const permix = createPermix<Definition>()
           if (!resolved) {
-            return permix
+            return createDenyingPermix()
           }
+          const permix = createPermix<Definition>()
           try {
             permix.setup(definition.rules(resolved.context))
           } catch (error) {
@@ -101,6 +100,7 @@ export function createPermixRequestState(
               `[permix] Running the "${name}" rules with the request context failed, denying every check.`,
               error
             )
+            return createDenyingPermix()
           }
           return permix
         })
@@ -111,6 +111,18 @@ export function createPermixRequestState(
   }
 
   return state
+}
+
+/**
+ * Fail closed when there are no rules (the resolver or the rules threw): an
+ * instance that is never set up (`isReady()` is `false`) and whose `check`
+ * returns `false` instead of throwing `PermixNotReadyError`, so handlers that
+ * call `permix.check()` reach their own 403 branch. Without a context there
+ * is no rules shape to set up with `false` leaves, and a callback check like
+ * `c => !c('post.create')` would allow anyway, so `check` denies outright.
+ */
+function createDenyingPermix(): Permix<Definition> {
+  return { ...createPermix<Definition>(), check: () => false }
 }
 
 function requestState(event: PermixEvent): PermixRequestState {
@@ -129,8 +141,9 @@ export function getPermixContext(event: PermixEvent): Promise<PermixContext> {
 
 /**
  * The request-scoped instance of a `shared/permix` definition. When
- * `server/permix.ts` or the rules throw, the instance is never set up and
- * every check denies (the error is logged once).
+ * `server/permix.ts` or the rules throw, the instance is never set up
+ * (`isReady()` is `false`) and every `check()` returns `false` instead of
+ * throwing (the error is logged once).
  */
 export function getPermix<N extends PermixInstanceName = 'default'>(
   event: PermixEvent,

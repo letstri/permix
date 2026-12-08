@@ -620,6 +620,22 @@ describe('onForbidden params', () => {
     })
   })
 
+  it('should require the typed Context on procedures that use checkMiddleware', () => {
+    const permix = createPermix<Def, Context>({
+      onForbidden: ({ context }) => {
+        throw new ORPCError('FORBIDDEN', { message: context.user.id })
+      },
+    })
+    os.$context<{ tenant: string }>()
+      .use(({ next }) => next({ context: permix.setupContext(denied) }))
+      // @ts-expect-error the procedure context has no `user`
+      .use(permix.checkMiddleware('post.create'))
+
+    orpcPermix
+      .use(({ next }) => next({ context: permix.setupContext(denied) }))
+      .use(permix.checkMiddleware('post.create'))
+  })
+
   it('should type next() and reject async non-next results', () => {
     createPermix<Def>({
       onForbidden: async ({ next }) => {

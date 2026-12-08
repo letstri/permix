@@ -5,7 +5,9 @@ import {
   createMemo,
   createRenderEffect,
   createSignal,
+  isHydrating,
   onCleanup,
+  onSettled,
 } from 'solid-js'
 
 import type {
@@ -114,7 +116,45 @@ export function PermixHydrate<D extends Definition = any>(props: {
     }
   )
 
+  // The server always renders `state` (it can't know what the browser set
+  // up), so when the instance is already set up while hydrating, the
+  // hydration pass still renders `state` from a render-local instance to match
+  // the server markup, and the provider's instance stays untouched. Once
+  // settled, the subtree switches to the provider's instance and its `setup()`
+  // rules. Client-only renders never take this branch.
+  if (context.permix.isReady() && isHydrating()) {
+    const local = createPermix<D>()
+    local.hydrate(props.state)
+    const [settled, setSettled] = createSignal(false, { ownedWrite: true })
+    onSettled(() => {
+      setSettled(true)
+    })
+    return provide(
+      switchContext(settled, context, createPermixContext(local)),
+      props
+    )
+  }
+
   return createMemo(() => props.children) as unknown as JSX.Element
+}
+
+/** `live` once `useLive()` is `true`, `initial` before. */
+function switchContext(
+  useLive: () => boolean,
+  live: PermixContext<any>,
+  initial: PermixContext<any>
+): PermixContext<any> {
+  return {
+    get permix() {
+      return useLive() ? live.permix : initial.permix
+    },
+    get isReady() {
+      return useLive() ? live.isReady : initial.isReady
+    },
+    get rules() {
+      return useLive() ? live.rules : initial.rules
+    },
+  }
 }
 
 export type CheckProps<D extends Definition, P extends RulesPaths<D>> = {
