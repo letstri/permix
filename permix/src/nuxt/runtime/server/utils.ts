@@ -1,7 +1,7 @@
 import { instances as definitions } from '#permix/instances'
 import resolveContext from '#permix/server'
 
-import type { CheckArgs, Permix } from '../../../core'
+import type { CheckArgs, Definition, Permix } from '../../../core'
 import { createPermix } from '../../../core'
 import type {
   PermixContext,
@@ -13,7 +13,7 @@ import { createHttpError } from './h3'
 
 export interface PermixRequestState {
   context: () => Promise<unknown>
-  get: (name: string) => Promise<Permix<any>>
+  get: (name: string) => Promise<Permix<Definition>>
 }
 
 /**
@@ -40,7 +40,7 @@ export function createPermixRequestState(
   event: PermixEvent
 ): PermixRequestState {
   let context: Promise<unknown> | undefined
-  const cache = new Map<string, Promise<Permix<any>>>()
+  const cache = new Map<string, Promise<Permix<Definition>>>()
 
   const state: PermixRequestState = {
     context() {
@@ -60,7 +60,7 @@ export function createPermixRequestState(
           )
         }
         instance = state.context().then((ctx) => {
-          const permix = createPermix<any>()
+          const permix = createPermix<Definition>()
           permix.setup(definition.rules(ctx))
           return permix
         })
@@ -88,7 +88,11 @@ export function getPermix<N extends PermixInstanceName = 'default'>(
   event: PermixEvent,
   name?: N
 ): Promise<Permix<PermixDefinitionOf<N>>> {
-  return requestState(event).get(name ?? 'default')
+  // Through `unknown`: relating two `Permix<…>` types makes TypeScript expand
+  // their `check` argument unions.
+  return requestState(event).get(name ?? 'default') as unknown as Promise<
+    Permix<PermixDefinitionOf<N>>
+  >
 }
 
 /**

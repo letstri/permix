@@ -41,7 +41,7 @@ export function usePermix<N extends PermixInstanceName = 'default'>(
 
   const isReady = computed(() => state.visible.value)
 
-  const check = ((...args: Parameters<Permix<any>['check']>) => {
+  const check = ((...args: unknown[]) => {
     // Reading `version` re-renders templates on load and on refresh.
     if (
       state.version.value === 0 ||
@@ -51,9 +51,15 @@ export function usePermix<N extends PermixInstanceName = 'default'>(
       return false
     }
     return (permix.check as (...args: unknown[]) => boolean)(...args)
-  }) as Permix<PermixDefinitionOf<N>>['check']
+  }) as unknown as Permix<PermixDefinitionOf<N>>['check']
 
-  return { check, isReady, permix }
+  // Through `unknown`: relating two `Permix<…>` types makes TypeScript expand
+  // their `check` argument unions.
+  return {
+    check,
+    isReady,
+    permix: permix as unknown as Permix<PermixDefinitionOf<N>>,
+  }
 }
 
 /**

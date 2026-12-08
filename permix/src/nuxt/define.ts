@@ -45,11 +45,16 @@ export function definePermix<D extends Definition, C = undefined>(
 // eslint-disable-next-line typescript/no-empty-object-type
 export interface PermixRegister {}
 
+/**
+ * The fallback before the module generates types uses the base `Definition`,
+ * not `any`: `CheckArgs<any>` and `RulesPaths<any>` expand into huge
+ * template-literal unions that cost gigabytes to type-check.
+ */
 export type PermixInstances = PermixRegister extends {
   instances: infer I extends Record<string, PermixDefinition<any, any>>
 }
   ? I
-  : { default: PermixDefinition<any, any> }
+  : { default: PermixDefinition<Definition, unknown> }
 
 export type PermixInstanceName = keyof PermixInstances & string
 

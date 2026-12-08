@@ -3,12 +3,12 @@ import type { ShallowRef } from 'vue'
 import { shallowRef, triggerRef, useNuxtApp } from '#imports'
 import { instances as definitions } from '#permix/instances'
 
-import type { Permix } from '../../../core'
+import type { Definition, Permix } from '../../../core'
 import { createPermix } from '../../../core'
 
 export interface PermixAppState {
   /** One core instance per `shared/permix` definition, per Nuxt app (= per request during SSR). */
-  instances: Record<string, Permix<any>>
+  instances: Record<string, Permix<Definition>>
   /**
    * Whether components may read permissions. Stays `false` during hydration of
    * a shared (cached / prerendered / SPA) page so the client markup matches the
@@ -40,9 +40,9 @@ const KEY = '_permix'
 export function createPermixAppState(
   load: () => Promise<unknown>
 ): PermixAppState {
-  const instances: Record<string, Permix<any>> = {}
+  const instances: Record<string, Permix<Definition>> = {}
   for (const name of Object.keys(definitions)) {
-    instances[name] = createPermix<any>()
+    instances[name] = createPermix<Definition>()
   }
 
   let markResolved!: () => void
@@ -102,7 +102,10 @@ export function usePermixAppState(): PermixAppState {
 }
 
 /** The core instance of a `shared/permix` definition, or a helpful error. */
-export function getInstance(state: PermixAppState, name: string): Permix<any> {
+export function getInstance(
+  state: PermixAppState,
+  name: string
+): Permix<Definition> {
   const permix = state.instances[name]
   if (!permix) {
     const available = Object.keys(state.instances)

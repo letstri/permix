@@ -2,6 +2,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { Permix } from '../../../core'
 import { definePermix } from '../../define'
 
 const mocks = vi.hoisted(() => ({
@@ -87,7 +88,12 @@ describe('permix/nuxt server utils', () => {
   })
 
   it('keeps function rules working on the server', async () => {
-    const permix = await getPermix(createEvent('alice') as any)
+    // The instance registry is generated per app; type this one by hand.
+    const permix = (await getPermix(
+      createEvent('alice') as any
+    )) as unknown as Permix<{
+      post: [{ name: 'update'; type: { authorId: string } }]
+    }>
 
     expect(permix.check('post.update', { authorId: 'alice' })).toBe(true)
     expect(permix.check('post.update', { authorId: 'bob' })).toBe(false)
