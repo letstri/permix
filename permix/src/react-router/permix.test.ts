@@ -554,8 +554,12 @@ describe('react-router createPermix', () => {
       expectTypeOf<
         ReturnType<typeof usePermix<typeof permix.$inferDefinition>>['check']
       >().toEqualTypeOf<Permix<Definition>['check']>()
-      // `usePermix(permix)` infers the definition from the helper.
-      expectTypeOf(usePermix<Definition>).toBeCallableWith(permix)
+      // `usePermix(permix)` infers the definition from the helper. Type-only:
+      // the function is never called, so the hook never runs.
+      const useInferred = () => usePermix(permix)
+      expectTypeOf<ReturnType<typeof useInferred>['check']>().toEqualTypeOf<
+        Permix<Definition>['check']
+      >()
     })
   })
 })

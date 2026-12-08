@@ -83,7 +83,8 @@ export async function loader() {
 <Callout type="warn">
   On client-side navigations, React Router only calls the server, and so only
   runs server middleware, when a route on the new page has a `loader`. Give
-  every guarded route a loader, even an empty one.
+  every guarded route a loader, even one that only does `return null`. A loader
+  that returns `undefined` is an error in React Router.
 </Callout>
 
 For checks that need entity data, call `checkOrThrow()` in the loader or action:
@@ -107,6 +108,11 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
 
 export async function action({ request, context, params }: Route.ActionArgs) {
   const post = await getPost(params.id)
+
+  // Actions need the same guard: never run a check on a missing record.
+  if (!post) {
+    throw data('Not found', { status: 404 })
+  }
 
   permix.checkOrThrow({ request, context }, 'post.update', post)
 
@@ -139,9 +145,14 @@ import { redirect } from 'react-router'
 
 export const permix = createPermix<PermissionsDefinition>({
   onForbidden: ({ request, path }) => {
-    const from = new URL(request.url).pathname
+    const params = new URLSearchParams({ from: new URL(request.url).pathname })
 
-    throw redirect(`/login?from=${from}&denied=${path}`)
+    // `path` is `null` for callback checks.
+    if (path) {
+      params.set('denied', path)
+    }
+
+    throw redirect(`/login?${params}`)
   },
 })
 ```
@@ -150,13 +161,15 @@ The handler receives `request`, `context`, the checked `path` (`null` for callba
 
 ## Hydration
 
-Dehydrate the request's rules in the root loader:
+Dehydrate the request's rules in the root loader. React Router serializes loader data into the HTML and every revalidation response, so return only the session fields `rulesFor` reads, never the whole session with its tokens:
 
 ```tsx title="app/root.tsx"
 export async function loader({ request, context }: Route.LoaderArgs) {
+  const session = await getSession(request)
+
   return {
     permix: permix.dehydrate(context),
-    session: await getSession(request),
+    session: session && { userId: session.userId, role: session.role },
   }
 }
 ```
@@ -190,6 +203,14 @@ export default function App({ loaderData }: Route.ComponentProps) {
   )
 }
 ```
+
+<Callout type="warn">
+  When the root `ErrorBoundary` renders, for example for a `403` from a child
+  route without its own boundary, React Router renders it instead of `App`, so
+  there is no `PermixProvider`. `usePermix` and `<Check>` throw there, and in
+  `Layout` too while the error shows. Keep permission checks out of the root
+  error UI, or give child routes their own `ErrorBoundary`.
+</Callout>
 
 After a successful action, such as signing in or out, React Router revalidates the root loader. The new state re-hydrates the client instance. If the root route sets `shouldRevalidate`, return `true` after auth changes, or permissions stay stale.
 
@@ -246,6 +267,7 @@ const router = createBrowserRouter(
       middleware: [permix.checkMiddleware('post.create')],
       loader: ({ context }) => {
         // permix.getOrThrow(context) is clientPermix
+        return null
       },
       Component: NewPost,
     },
