@@ -40,7 +40,9 @@ function ClientRulesSetup({
       post: {
         create: !!session,
         read: true,
-        update: (post) => post?.authorId === session?.userId,
+        // Guests have no `userId`: without the guard, `undefined === undefined`
+        // would let them update any post.
+        update: (post) => !!session && post?.authorId === session.userId,
         delete: session?.role === 'admin',
       },
     })

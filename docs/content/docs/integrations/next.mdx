@@ -44,7 +44,9 @@ export function loadPermix() {
       post: {
         create: !!session,
         read: true,
-        update: (post) => post?.authorId === session?.userId,
+        // Check the session first: with no session and no post, both ids are
+        // `undefined` and a bare comparison would return `true`.
+        update: (post) => !!session && post?.authorId === session.userId,
         delete: session?.role === 'admin',
       },
     }
