@@ -10,12 +10,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@solidjs/web": "^2.0.5",
     "permix": "workspace:*",
-    "solid-js": "^1.9.20"
+    "solid-js": "^2.0.5"
   },
   "devDependencies": {
+    "@solidjs/vite-plugin": "^3.0.1",
     "typescript": "^6.0.3",
-    "vite": "^8.4.0",
-    "vite-plugin-solid": "^2.11.17"
+    "vite": "^8.4.1"
   }
 }

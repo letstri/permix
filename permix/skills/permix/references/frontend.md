@@ -105,7 +105,7 @@ Use `usePermix` from `permix/vue` (same `setup` / `check` / `isReady` flow as Re
 
 Docs: https://permix.letstri.dev/docs/integrations/solid
 
-Provider + hooks from `permix/solid`; mirror the React steps above.
+Provider + hooks from `permix/solid` (Solid 2, needs `@solidjs/web`; `permix/solid/v1` for Solid 1, same API); mirror the React steps above. `isReady` is an accessor: `isReady()`.
 
 ## Svelte
 

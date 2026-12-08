@@ -1,11 +1,12 @@
-import type { JSX } from 'solid-js'
+import type { JSX } from 'solid-js-v1'
 import {
+  createComponent,
   createMemo,
   createRenderEffect,
   createSignal,
   onCleanup,
-} from 'solid-js'
-import { isServer } from 'solid-js/web'
+} from 'solid-js-v1'
+import { isServer } from 'solid-js-v1/web'
 
 import type {
   CheckArgs,
@@ -14,16 +15,14 @@ import type {
   DehydratedState,
   Permix,
   RulesPaths,
-} from '../core'
-import { createPermix } from '../core'
+} from '../../core'
+import { createPermix } from '../../core'
 import type { PermixContext } from './hooks'
 import { Context, usePermix, usePermixContext } from './hooks'
 
-/**
- * Provides Permix context to the Solid component tree.
- *
- * @link https://permix.letstri.dev/docs/integrations/solid
- */
+// No JSX here: the published build has no Solid compiler pass, and
+// `solid-js/jsx-runtime` exports neither `jsx` nor `Fragment` at runtime.
+
 function createPermixContext<D extends Definition>(
   permix: Permix<D>
 ): PermixContext<D> {
@@ -46,13 +45,28 @@ function createPermixContext<D extends Definition>(
   }
 }
 
+function provide(
+  value: PermixContext<any>,
+  props: { children: JSX.Element }
+): JSX.Element {
+  return createComponent(Context.Provider, {
+    value,
+    get children() {
+      return props.children
+    },
+  })
+}
+
+/**
+ * Provides Permix context to the Solid component tree.
+ *
+ * @link https://permix.letstri.dev/docs/integrations/solid
+ */
 export function PermixProvider<D extends Definition>(props: {
   children: JSX.Element
   permix: Permix<D>
 }): JSX.Element {
-  const context = createPermixContext(props.permix)
-
-  return <Context.Provider value={context}>{props.children}</Context.Provider>
+  return provide(createPermixContext(props.permix), props)
 }
 
 /**
@@ -65,17 +79,14 @@ export function PermixProvider<D extends Definition>(props: {
 export function PermixHydrate(props: {
   children: JSX.Element
   state: DehydratedState<any>
-}) {
+}): JSX.Element {
   const context = usePermixContext()
 
   if (isServer) {
     const local = createPermix<any>()
     local.hydrate(props.state)
-    const localContext = createPermixContext(local)
 
-    return (
-      <Context.Provider value={localContext}>{props.children}</Context.Provider>
-    )
+    return provide(createPermixContext(local), props)
   }
 
   createRenderEffect(() => {
@@ -107,18 +118,12 @@ export function createComponents<D extends Definition>(
     const hasPermission = createMemo(() =>
       context.check(...([props.path, props.data] as unknown as CheckArgs<D>))
     )
+    const allowed = createMemo(() => hasPermission() !== Boolean(props.reverse))
 
-    return (
-      <>
-        {props.reverse
-          ? hasPermission()
-            ? props.otherwise || null
-            : props.children
-          : hasPermission()
-            ? props.children
-            : props.otherwise || null}
-      </>
-    )
+    // Solid inserts a returned accessor reactively, like a JSX expression.
+    return createMemo(() =>
+      allowed() ? props.children : (props.otherwise ?? null)
+    ) as unknown as JSX.Element
   }
 
   return {

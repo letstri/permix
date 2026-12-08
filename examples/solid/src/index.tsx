@@ -1,5 +1,5 @@
+import { render } from '@solidjs/web'
 import { PermixProvider } from 'permix/solid'
-import { render } from 'solid-js/web'
 
 /* @refresh reload */
 import App from './App.tsx'

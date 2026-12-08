@@ -6,6 +6,8 @@ icon: RiSparklingLine
 
 `permix/solid` gives you `PermixProvider`, a `usePermix` hook and a `Check` component that update when permissions change.
 
+Import from `permix/solid` for Solid 2 or `permix/solid/v1` for Solid 1; both have the same API. See [Solid 1](#solid-1).
+
 ## Setup
 
 Wrap your app with `PermixProvider`:
@@ -78,7 +80,7 @@ Pass `reverse` to render the children when the check fails.
 Wrap the app with `PermixHydrate` to restore server state, then call `setup()` on the client to restore function rules and mark the instance ready:
 
 ```tsx title="App.tsx"
-import { onMount } from 'solid-js'
+import { onSettled } from 'solid-js'
 import type { DehydratedState } from 'permix'
 import { PermixHydrate, PermixProvider } from 'permix/solid'
 import { permix } from './lib/permix'
@@ -88,7 +90,7 @@ export function App(props: {
   dehydratedState: DehydratedState<any>
   children: any
 }) {
-  onMount(() => {
+  onSettled(() => {
     permix.setup(getClientRules())
   })
 
@@ -103,6 +105,20 @@ export function App(props: {
 ```
 
 During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share rules. Read permissions through `usePermix` and `Check` there: a direct `permix.check()` on the module-level instance does not see the hydrated state on the server. See the [Hydration guide](/docs/guide/hydration).
+
+## Solid 1
+
+On Solid 1, import from `permix/solid/v1`:
+
+```tsx
+import { PermixProvider, usePermix, createComponents } from 'permix/solid/v1'
+```
+
+To upgrade to Solid 2:
+
+1. Change the import from `permix/solid/v1` to `permix/solid`.
+2. Install `@solidjs/web` next to `solid-js`; `permix/solid` imports `isServer` from it.
+3. Follow the [Solid 2 migration guide](https://github.com/solidjs/solid/blob/main/documentation/solid-2.0/MIGRATION.md) for your own code, e.g. `onMount` → `onSettled` in the hydration setup above.
 
 ## Example
 

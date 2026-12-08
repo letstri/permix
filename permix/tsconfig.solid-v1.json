@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "preserve",
+    "jsxImportSource": "solid-js-v1",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    // `solid-testing-library-v1` imports `solid-js`; resolve it to Solid 1 here.
+    "paths": {
+      "solid-js": ["./node_modules/solid-js-v1"],
+      "solid-js/*": ["./node_modules/solid-js-v1/*"]
+    }
+  },
+  "include": ["src/solid/v1/*.ts", "src/solid/v1/*.tsx"],
+  "exclude": ["src/react/*.ts", "src/react/*.tsx"]
+}
