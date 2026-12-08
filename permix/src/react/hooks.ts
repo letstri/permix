@@ -34,10 +34,12 @@ export function usePermixContext() {
  *
  * Checks run against the instance from the nearest `<PermixProvider>` (or
  * `<PermixHydrate>` during SSR); the `permix` argument only types the result.
+ * Pass the definition as a type argument instead when you have no instance or
+ * helper to import, e.g. a server-only one: `usePermix<Definition>()`.
  *
  * @link https://permix.letstri.dev/docs/integrations/react
  */
-export function usePermix<T extends Definition>(_permix: PermixTypeSource<T>) {
+export function usePermix<T extends Definition>(_permix?: PermixTypeSource<T>) {
   const { permix: instance } = usePermixContext() as PermixContext<T>
 
   // `hydrate()` notifies while `PermixHydrate` renders; defer to avoid
