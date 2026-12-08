@@ -103,7 +103,9 @@ export function createPermix<D extends Definition>() {
   ): Promise<PermixCore<D>> {
     const state = getState()
 
-    state.loaded ??= (async () => {
+    // Store the promise before any user code (the callback, `setup` hooks)
+    // runs, so a re-entrant `load()` waits for it instead of starting again.
+    state.loaded ??= Promise.resolve().then(async () => {
       state.permix.setup(
         typeof callbackOrRules === 'function'
           ? await callbackOrRules()
@@ -111,7 +113,7 @@ export function createPermix<D extends Definition>() {
       )
 
       return state.permix
-    })()
+    })
 
     return state.loaded
   }

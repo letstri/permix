@@ -134,7 +134,12 @@ Use the adapter’s procedure/middleware helpers so checks run before the handle
 Wrap `permix.load(async () => rules)` in one server-only `loadPermix()` and `await` it in **every** layout, page, route handler and server action that checks; check with the instance it returns.
 
 ```ts
+// lib/permix.ts (shared; `load` exists only on the `permix/next` helper)
+import { createPermix } from 'permix/next'
+export const permix = createPermix<PermissionsDefinition>()
+
 // lib/permix.server.ts
+import { permix } from './permix'
 export const loadPermix = () =>
   permix.load(async () => rulesFor(await getSession()))
 

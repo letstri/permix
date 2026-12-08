@@ -108,6 +108,28 @@ describe('next load', () => {
     expect(rules).toHaveBeenCalledOnce()
   })
 
+  it('lets user code call load() again while it is setting up', async () => {
+    const permix = createPermix<Definition>()
+    const rules = { post: { create: true, read: true } }
+    const nested: Promise<unknown>[] = []
+    const onSetup = vi.fn(() => {
+      nested.push(permix.load(rules))
+    })
+    permix.hook('setup', onSetup)
+
+    const instance = await permix.load(() => {
+      // Re-entrant call from inside the rules callback.
+      nested.push(permix.load(rules))
+      return rules
+    })
+
+    expect(onSetup).toHaveBeenCalledOnce()
+    await expect(Promise.all(nested)).resolves.toStrictEqual([
+      instance,
+      instance,
+    ])
+  })
+
   it('fires setup hooks once per load', async () => {
     const permix = createPermix<Definition>()
     const onSetup = vi.fn()
