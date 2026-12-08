@@ -22,6 +22,8 @@
     "src/next/*.tsx",
     "src/tanstack-start/*.ts",
     "src/tanstack-start/*.tsx",
+    "src/react-router/*.ts",
+    "src/react-router/*.tsx",
     "src/svelte/**/*.ts",
     "src/svelte/**/*.svelte"
   ]

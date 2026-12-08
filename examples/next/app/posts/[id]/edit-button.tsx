@@ -1,10 +1,14 @@
 'use client'
 
-import { usePermix } from '@/app/providers'
+import { usePermix } from 'permix/react'
+
 import type { Post } from '@/lib/permix'
+import { permix } from '@/lib/permix'
 
 export function EditButton({ post }: { post: Post }) {
-  const { check } = usePermix()
+  // `permix` (the server helper) only supplies the definition type; checks
+  // use the client instance from the nearest `PermixProvider`.
+  const { check } = usePermix(permix)
 
   if (!check('post.update', post)) {
     return null

@@ -11,7 +11,9 @@
     "src/next/*.ts",
     "src/next/*.tsx",
     "src/tanstack-start/*.ts",
-    "src/tanstack-start/*.tsx"
+    "src/tanstack-start/*.tsx",
+    "src/react-router/*.ts",
+    "src/react-router/*.tsx"
   ],
   "exclude": ["src/solid/**/*.ts", "src/solid/**/*.tsx"]
 }

@@ -9,7 +9,7 @@ import type {
   RulesPaths,
 } from '../core'
 import { createPermix } from '../core'
-import type { PermixContext } from './hooks'
+import type { PermixContext, PermixTypeSource } from './hooks'
 import { Context, usePermix, usePermixContext } from './hooks'
 
 /**
@@ -78,7 +78,7 @@ export interface PermixComponents<D extends Definition> {
 }
 
 export function createComponents<D extends Definition>(
-  permix: Pick<Permix<D>, 'getRules' | 'check'>
+  permix: PermixTypeSource<D>
 ): PermixComponents<D> {
   function Check<P extends RulesPaths<D>>({
     children,

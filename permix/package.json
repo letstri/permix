@@ -17,6 +17,8 @@
     "permissions-management",
     "rbac",
     "react",
+    "react-router",
+    "remix",
     "security",
     "solid",
     "svelte",
@@ -130,6 +132,10 @@
       "types": "./dist/tanstack-start/index.d.mts",
       "import": "./dist/tanstack-start/index.mjs"
     },
+    "./react-router": {
+      "types": "./dist/react-router/index.d.mts",
+      "import": "./dist/react-router/index.mjs"
+    },
     "./nest": {
       "types": "./dist/nest/index.d.mts",
       "import": "./dist/nest/index.mjs"
@@ -174,6 +180,7 @@
     "happy-dom": "^21.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-router": "^8.5.3",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "solid-js": "^2.0.5",
@@ -206,6 +213,7 @@
     "next": ">=14",
     "react": ">=18",
     "react-dom": ">=18",
+    "react-router": ">=8",
     "reflect-metadata": ">=0.1.13",
     "solid-js": ">=1",
     "svelte": ">=5",
@@ -258,6 +266,9 @@
       "optional": true
     },
     "react-dom": {
+      "optional": true
+    },
+    "react-router": {
       "optional": true
     },
     "reflect-metadata": {
