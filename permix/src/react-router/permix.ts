@@ -6,6 +6,7 @@ import { createAdapter } from '../core/adapter'
 import type { CheckArgs, CheckContext } from '../core/check'
 import { createCheckContext } from '../core/check'
 import type { Definition } from '../core/definitions'
+import { PermixError } from '../core/errors'
 import type { Rules } from '../core/permix'
 import type { DehydratedState } from '../core/rules'
 import type { MaybePromise } from '../utils'
@@ -30,10 +31,20 @@ export interface PermixOptions<D extends Definition> {
    * Called when `checkMiddleware` or `checkOrThrow` denies a request. Throw a
    * `redirect()` or `data()` here to replace the default response.
    *
-   * If it returns instead of throwing, Permix still throws the default
+   * It must throw synchronously: an `async` callback is a type error, and a
+   * returned promise throws a `PermixError` instead of being ignored. If it
+   * returns without throwing, Permix still throws the default
    * `403 Forbidden` response, so a denied request never reaches the route.
    */
-  onForbidden?: (params: CheckContext<D> & RouteArgs) => void
+  onForbidden?: (params: CheckContext<D> & RouteArgs) => undefined
+}
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    (typeof value === 'object' || typeof value === 'function') &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === 'function'
+  )
 }
 
 function forbidden(): never {
@@ -85,11 +96,25 @@ export function createPermix<D extends Definition>(
   // Synchronous on purpose: `checkOrThrow` must throw in the loader's own
   // stack, and an `onForbidden` redirect must not become a rejected promise.
   function deny(args: CheckArgs<D>, { request, context: c }: RouteArgs): never {
-    options.onForbidden?.({
+    // Typed as `unknown`: the declared `undefined` return can't stop a cast or
+    // `any` callback from returning a promise at runtime.
+    const onForbidden:
+      | ((params: CheckContext<D> & RouteArgs) => unknown)
+      | undefined = options.onForbidden
+    const result = onForbidden?.({
       request,
       context: c,
       ...createCheckContext<D>(...args),
     })
+
+    if (isThenable(result)) {
+      // Handle the rejection so it can't crash the process, then report the
+      // misuse instead of silently falling back to the default 403.
+      Promise.resolve(result).catch(() => undefined)
+      throw new PermixError(
+        'onForbidden must throw synchronously (e.g. `throw redirect(...)`), not return a promise.'
+      )
+    }
 
     return forbidden()
   }

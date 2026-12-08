@@ -10,7 +10,11 @@ import {
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 
 import type { Permix, ValidateDefinition } from '../core'
-import { createPermix as createCorePermix, PermixNotFoundError } from '../core'
+import {
+  createPermix as createCorePermix,
+  PermixError,
+  PermixNotFoundError,
+} from '../core'
 import { createComponents, usePermix } from '../react'
 import { createPermix } from './permix'
 
@@ -205,6 +209,24 @@ describe('react-router createPermix', () => {
           request: route.request,
         })
       )
+    })
+
+    it('rejects a promise from onForbidden instead of ignoring it', async () => {
+      const permix = createPermix<Definition>({
+        // @ts-expect-error `onForbidden` must throw synchronously
+        onForbidden: async () => {
+          throw redirect('/login')
+        },
+      })
+      const route = args(null)
+      await permix.setupMiddleware(rulesFor(null))(route, async () => null)
+
+      const error = await caught(() =>
+        permix.checkMiddleware('post.create')(route, async () => null)
+      )
+
+      expect(error).toBeInstanceOf(PermixError)
+      expect((error as Error).message).toMatch(/synchronously/)
     })
 
     it('fails closed when onForbidden returns', async () => {

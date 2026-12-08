@@ -38,7 +38,9 @@ export function rulesFor(session: { userId: string; role?: string } | null) {
     post: {
       create: !!session,
       read: true,
-      update: (post) => post?.authorId === session?.userId,
+      // Check the session first: with no session and no post, both ids are
+      // `undefined` and a bare comparison would return `true`.
+      update: (post) => !!session && post?.authorId === session.userId,
       delete: session?.role === 'admin',
     },
   })
@@ -144,7 +146,7 @@ export const permix = createPermix<PermissionsDefinition>({
 })
 ```
 
-The handler receives `request`, `context`, the checked `path` (`null` for callback checks) and its `data`. It runs synchronously, so `checkOrThrow()` throws inside your loader. If it returns instead of throwing, Permix still throws the `403`, so a denied request never reaches the route.
+The handler receives `request`, `context`, the checked `path` (`null` for callback checks) and its `data`. It must throw synchronously, so `checkOrThrow()` throws inside your loader: an `async` callback is a type error, and a returned promise throws a `PermixError`. If it returns instead of throwing, Permix still throws the `403`, so a denied request never reaches the route.
 
 ## Hydration
 
