@@ -195,13 +195,15 @@ During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requ
 
 If the same tree renders on the server, use a per-request instance there — a module-level instance is shared across concurrent requests.
 
-### Next.js / TanStack Start
+### Next.js / TanStack Start / React Router
 
-Use framework helpers from `permix/next` or `permix/tanstack-start` when available — they wire dehydrate/hydrate into the framework data flow.
+Use framework helpers from `permix/next`, `permix/tanstack-start` or `permix/react-router` when available — they wire dehydrate/hydrate into the framework data flow.
 
-In Next.js, `'use client'` providers still render on the server, so don't create the client instance at module level. Create it with `useState(() => createPermix<D>())` inside the provider (one per request during SSR, one per tab in the browser) and expose it to client components through your own context and hook. Don't import a module-level instance into client components.
+In Next.js, `'use client'` providers still render on the server, so don't create the client instance at module level. Create it with `useState(() => createPermix<D>())` inside the provider (one per request during SSR, one per tab in the browser) and pass it to `PermixProvider`. In client components, call `usePermix(permix)` / `createComponents(permix)` with the `permix/next` helper from `lib/permix.ts`: the argument only supplies the definition type, checks read the instance from the nearest `PermixProvider`. Keep `lib/permix.ts` free of server-only imports. Never `setup()` a module-level core instance in client components.
 
 In TanStack Start, `permix.get(context)` only works in server functions and server routes. To check inside `beforeLoad`/`loader`, put a core instance on the **router context** in `getRouter()` (`context: { permix }`), type it with `createRootRouteWithContext`, hydrate it in the root route's `beforeLoad`, then call `context.permix.check(...)` in any child route. Passing only the context type without the runtime value leaves `context.permix` undefined.
+
+In React Router (v8), add `permix.setupMiddleware(...)` to the root route's `middleware` export, guard routes with `permix.checkMiddleware('post.create')` in their `middleware` export, and use `permix.checkOrThrow({ request, context }, 'post.update', post)` in loaders/actions for data checks. Denials throw `data('Forbidden', { status: 403 })` for the route `ErrorBoundary`; `onForbidden` must throw (e.g. `redirect()`). The root loader returns `permix.dehydrate(context)`; the root component creates the client instance in `useState`, wraps `<Outlet />` in `PermixProvider` + `PermixHydrate`, and calls `setup()` with the full rules. Server middleware only runs on client navigations when a route on the page has a `loader`, so give guarded routes one. For data/SPA mode, set a client instance on `permix.context` in `createBrowserRouter({ getContext })` and use the same instance in `PermixProvider`. Don't store the instance on `request`; use `context`.
 
 TanStack Start bundle caveat: if the `setupMiddleware()` callback imports server-only code (auth library, DB client, `node:` builtins), those imports leak into the client bundle — Start only strips `.server()` bodies it sees in app source, not the one hidden inside the library. Use `createMiddleware().server(permix.createSetupHandler(callback))` in `src/start.ts` instead; same behavior, but the boundary is visible to the compiler and the callback gets pruned.
 
@@ -209,6 +211,7 @@ Docs:
 
 - https://permix.letstri.dev/docs/integrations/next
 - https://permix.letstri.dev/docs/integrations/tanstack-start
+- https://permix.letstri.dev/docs/integrations/react-router
 
 ### Flow diagram
 

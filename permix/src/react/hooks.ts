@@ -6,6 +6,15 @@ export interface PermixContext<T extends Definition> {
   permix: Permix<T>
 }
 
+/**
+ * Anything that carries a Permix definition type: a core instance, or an
+ * adapter helper such as `createPermix()` from `permix/react-router` or
+ * `permix/next`. Only its type is used.
+ */
+export type PermixTypeSource<T extends Definition> =
+  | Pick<Permix<T>, 'getRules' | 'check'>
+  | { readonly $inferDefinition: T }
+
 export const Context = React.createContext<PermixContext<any>>(null!)
 
 export function usePermixContext() {
@@ -28,9 +37,7 @@ export function usePermixContext() {
  *
  * @link https://permix.letstri.dev/docs/integrations/react
  */
-export function usePermix<T extends Definition>(
-  _permix: Pick<Permix<T>, 'getRules' | 'check'>
-) {
+export function usePermix<T extends Definition>(_permix: PermixTypeSource<T>) {
   const { permix: instance } = usePermixContext() as PermixContext<T>
 
   // `hydrate()` notifies while `PermixHydrate` renders; defer to avoid

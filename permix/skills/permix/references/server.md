@@ -117,6 +117,7 @@ permix.hook('check', ({ path, data }) => {
 | tRPC | `permix/trpc` |
 | oRPC | `permix/orpc` |
 | Generic HTTP | `permix/node` or `permix/server` |
+| React Router (v8) | `permix/react-router` — `setupMiddleware` / `checkMiddleware` in route `middleware`, `checkOrThrow({ request, context }, ...)` in loaders/actions |
 | Elysia | `permix/elysia` |
 | Effect | `permix/effect` (v4; `permix/effect/v3` for Effect v3) — see integration docs |
 | Drizzle ORM | `permix/drizzle` (and `permix/drizzle/legacy`) — see integration docs |

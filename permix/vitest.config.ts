@@ -34,6 +34,7 @@ export default defineConfig({
         '**/src/react/*.ts?(x)',
         '**/src/next/*.ts?(x)',
         '**/src/tanstack-start/*.ts?(x)',
+        '**/src/react-router/*.ts?(x)',
       ],
     }),
     solid({
