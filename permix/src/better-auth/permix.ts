@@ -121,17 +121,24 @@ export function createRoleRules<
       .filter((name) => Object.hasOwn(roles, name))
       .map((name) => roles[name].statements)
 
-    const rules: Record<string, Record<string, boolean>> = {}
+    // `Object.fromEntries` and `Object.hasOwn` keep keys like `__proto__` or
+    // `constructor` from touching prototypes.
+    return Object.fromEntries(
+      Object.entries(statements).map(([resource, actions]) => [
+        resource,
+        Object.fromEntries(
+          actions.map((action) => [
+            action,
+            granted.some((grants) => {
+              const allowed = Object.hasOwn(grants, resource)
+                ? grants[resource]
+                : undefined
 
-    for (const [resource, actions] of Object.entries(statements)) {
-      rules[resource] = Object.fromEntries(
-        actions.map((action) => [
-          action,
-          granted.some((grants) => grants[resource]?.includes(action) ?? false),
-        ])
-      )
-    }
-
-    return rules as RoleRules<S>
+              return Array.isArray(allowed) && allowed.includes(action)
+            }),
+          ])
+        ),
+      ])
+    ) as RoleRules<S>
   }
 }

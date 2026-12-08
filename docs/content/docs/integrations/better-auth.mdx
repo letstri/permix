@@ -43,7 +43,9 @@ export function rulesFor(session: Session): Rules<PermissionsDefinition> {
     post: {
       create: !!session,
       read: true,
-      update: (post) => post?.authorId === session?.user.id,
+      // Check the session first: with no session and no post, both ids are
+      // `undefined` and a bare comparison would return `true`.
+      update: (post) => !!session && post?.authorId === session.user.id,
       delete: session?.user.role === 'admin', // `role` comes from the admin plugin
     },
   }
@@ -80,7 +82,7 @@ app.post('/posts', permix.checkMiddleware('post.create'), (c) =>
 
 Other adapters work the same way, for example:
 
-- **Next.js** (`permix/next`): `permix.setup(rulesFor(await auth.api.getSession({ headers: await headers() })))` in the root layout. See [Next.js](/docs/integrations/next).
+- **Next.js** (`permix/next`): `permix.load(async () => rulesFor(await auth.api.getSession({ headers: await headers() })))` in a `loadPermix()` that every layout, page and route handler awaits. See [Next.js](/docs/integrations/next).
 - **TanStack Start** (`permix/tanstack-start`): put the same call in `createSetupHandler()` inside your own `createMiddleware().server()`. That keeps `auth` and its database client out of the client bundle; see [server-only imports](/docs/integrations/tanstack-start#server-only-imports-in-the-setup-callback).
 
 <Callout type="warn">
@@ -243,7 +245,7 @@ function rulesFor(
     ...base,
     project: {
       ...base.project,
-      archive: (project) => project?.ownerId === member?.userId,
+      archive: (project) => !!member && project?.ownerId === member.userId,
     },
   }
 }

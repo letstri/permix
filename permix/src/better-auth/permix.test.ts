@@ -73,6 +73,32 @@ describe('better-auth createRoleRules', () => {
     expect(roleRules('__proto__')).toStrictEqual(none)
   })
 
+  it('keeps prototype-like resource names as own resources', () => {
+    const rules = createRoleRules(
+      {
+        statements: {
+          ['__proto__']: ['read'],
+          constructor: ['read'],
+        } as const,
+      },
+      // Roles without these resources: `grants.constructor` is inherited.
+      {
+        reader: { statements: { ['__proto__']: ['read'] } },
+        empty: { statements: {} },
+      }
+    )
+
+    const denied = rules('empty')
+    expect(Object.getPrototypeOf(denied)).toBe(Object.prototype)
+    expect(Object.keys(denied)).toStrictEqual(['__proto__', 'constructor'])
+    expect(
+      Object.getOwnPropertyDescriptor(denied, '__proto__')?.value
+    ).toStrictEqual({ read: false })
+    expect(denied.constructor).toStrictEqual({ read: false })
+
+    expect(rules('reader').constructor).toStrictEqual({ read: false })
+  })
+
   it('ignores grants outside the access control statement', () => {
     const rules = createRoleRules(
       { statements: { post: ['read'] } as const },

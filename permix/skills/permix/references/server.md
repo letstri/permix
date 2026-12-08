@@ -137,7 +137,7 @@ type Session = typeof auth.$Infer.Session | null
 export const rulesFor = (session: Session): Rules<D> => ({
   post: {
     create: !!session,
-    update: (post) => post?.authorId === session?.user.id,
+    update: (post) => !!session && post?.authorId === session.user.id, // guard: undefined === undefined
   },
 })
 

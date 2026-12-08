@@ -244,7 +244,7 @@ For Web Standard `Request` / `Response` handlers, use [`permix/server`](/docs/in
 
 ### Better Auth
 
-The v3 Better Auth plugin is removed: no `permixPlugin`, `permixClient`, `createPermix<Definition, Session>` or `/permix/permissions` endpoint. Resolve the session in your framework adapter's `setupMiddleware` instead. For Better Auth access control roles, `createRoleRules(ac, roles)` from `permix/better-auth` replaces `roleToRules()`. See [Better Auth](/docs/integrations/better-auth).
+The v3 Better Auth plugin is removed: no `permixPlugin`, `permixClient`, `createPermix<Definition, Session>` or `/permix/permissions` endpoint. Resolve the session where your adapter sets up rules instead: `setupMiddleware` for most server adapters, `setupContext` for tRPC and oRPC, and `setup()` for `permix/next`. For Better Auth access control roles, `createRoleRules(ac, roles)` from `permix/better-auth` replaces `roleToRules()`. See [Better Auth](/docs/integrations/better-auth).
 
 ## 7. New packages
 
