@@ -12,9 +12,11 @@ import { ignorePatterns } from './ignores.ts'
 
 const nonReactGlobs = [
   'permix/src/vue/**',
+  'permix/src/nuxt/**',
   'permix/src/solid/**',
   'permix/src/svelte/**',
   'examples/vue/**',
+  'examples/nuxt/**',
   'examples/solid/**',
   'examples/svelte/**',
 ]

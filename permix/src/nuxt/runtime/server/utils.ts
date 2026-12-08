@@ -1,0 +1,109 @@
+import { createError } from '#imports'
+import { instances as definitions } from '#permix/instances'
+import resolveContext from '#permix/server'
+
+import type { CheckArgs, Permix } from '../../../core'
+import { createPermix } from '../../../core'
+import type {
+  PermixContext,
+  PermixDefinitionOf,
+  PermixEvent,
+  PermixInstanceName,
+} from '../../define'
+
+export interface PermixRequestState {
+  context: () => Promise<unknown>
+  get: (name: string) => Promise<Permix<any>>
+}
+
+/**
+ * Declare how to build the permission context of a request. Default export of
+ * `server/permix.ts`. Must return JSON-serializable data: it is sent to the
+ * browser, which re-runs the `shared/permix` rules with it.
+ *
+ * @example
+ * ```ts
+ * // server/permix.ts
+ * export default definePermixContext(async (event) => {
+ *   const { user } = await getUserSession(event)
+ *   return { userId: user?.id ?? null, role: user?.role ?? 'guest' }
+ * })
+ * ```
+ */
+export function definePermixContext(
+  resolve: (event: PermixEvent) => PermixContext | Promise<PermixContext>
+) {
+  return resolve
+}
+
+export function createPermixRequestState(
+  event: PermixEvent
+): PermixRequestState {
+  let context: Promise<unknown> | undefined
+  const cache = new Map<string, Promise<Permix<any>>>()
+
+  const state: PermixRequestState = {
+    context() {
+      context ??= Promise.resolve(resolveContext?.(event))
+      return context
+    },
+    get(name) {
+      let instance = cache.get(name)
+      if (!instance) {
+        const definition = definitions[name]
+        if (!definition) {
+          throw new Error(
+            `[permix] Unknown instance "${name}". Available: ${Object.keys(definitions).join(', ') || 'none'}.`
+          )
+        }
+        instance = state.context().then((ctx) => {
+          const permix = createPermix<any>()
+          permix.setup(definition.rules(ctx))
+          return permix
+        })
+        cache.set(name, instance)
+      }
+      return instance
+    },
+  }
+
+  return state
+}
+
+function requestState(event: PermixEvent): PermixRequestState {
+  const context = event.context
+  return (context.$permix ??= createPermixRequestState(event))
+}
+
+/** The request's permission context, as returned by `server/permix.ts`. */
+export function getPermixContext(event: PermixEvent): Promise<PermixContext> {
+  return requestState(event).context()
+}
+
+/** The request-scoped instance of a `shared/permix` definition. */
+export function getPermix<N extends PermixInstanceName = 'default'>(
+  event: PermixEvent,
+  name?: N
+): Promise<Permix<PermixDefinitionOf<N>>> {
+  return requestState(event).get(name ?? 'default')
+}
+
+/**
+ * Throw a 403 error unless the default instance allows the check.
+ *
+ * @example
+ * ```ts
+ * export default defineEventHandler(async (event) => {
+ *   await requirePermission(event, 'post.create')
+ * })
+ * ```
+ */
+export async function requirePermission(
+  event: PermixEvent,
+  ...args: CheckArgs<PermixDefinitionOf<'default'>>
+): Promise<void> {
+  const permix = await getPermix(event)
+  if (!(permix.check as (...args: unknown[]) => boolean)(...args)) {
+    throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
+  }
+}

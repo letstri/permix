@@ -13,6 +13,7 @@
     "javascript",
     "nestjs",
     "nextjs",
+    "nuxt",
     "permissions",
     "permissions-management",
     "rbac",
@@ -139,6 +140,14 @@
     "./nest": {
       "types": "./dist/nest/index.d.mts",
       "import": "./dist/nest/index.mjs"
+    },
+    "./nuxt": {
+      "types": "./dist/nuxt/index.d.mts",
+      "import": "./dist/nuxt/index.mjs"
+    },
+    "./nuxt/define": {
+      "types": "./dist/nuxt/define.d.mts",
+      "import": "./dist/nuxt/define.mjs"
     }
   },
   "scripts": {

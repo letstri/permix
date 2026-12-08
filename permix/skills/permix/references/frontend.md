@@ -1,4 +1,4 @@
-# Permix — frontend (React / Vue / Solid / Svelte)
+# Permix — frontend (React / Vue / Nuxt / Solid / Svelte)
 
 Pick the package subpath for your framework. Pattern is the same: one shared `permix` instance, call `setup` when the user is known, wrap the tree, check in components.
 
@@ -100,6 +100,49 @@ import { permix } from './lib/permix'
 ```
 
 Use `usePermix` from `permix/vue` (same `setup` / `check` / `isReady` flow as React).
+
+## Nuxt
+
+Docs: https://permix.letstri.dev/docs/integrations/nuxt
+
+`permix/nuxt` is a Nuxt module — don't wire `permix/vue` by hand in a Nuxt app. Rules live in `shared/permix.ts` as a function of a JSON-serializable **context**; `server/permix.ts` returns that context per request. The browser re-runs the same rules with the context, so function rules work on the client without a separate client `setup`.
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({ modules: ['permix/nuxt'] })
+
+// shared/permix.ts — import from `permix/nuxt/define`, not `permix/nuxt`
+import { definePermix } from 'permix/nuxt/define'
+
+export default definePermix<
+  { post: ['create', { name: 'update'; type: Post }] },
+  { userId: string | null; role: 'admin' | 'user' | 'guest' }
+>(({ userId, role }) => ({
+  post: {
+    create: role !== 'guest',
+    update: (post) => post?.authorId === userId,
+  },
+}))
+
+// server/permix.ts — auto-imported, runs at most once per request
+export default definePermixContext(async (event) => {
+  const session = await getUserSession(event)
+  return {
+    userId: session.user?.id ?? null,
+    role: session.user?.role ?? 'guest',
+  }
+})
+```
+
+Auto-imports: `usePermix(name?)` (`check` returns `false` until ready, never throws), `refreshPermix()` (call after login/logout), `<PermixCheck path :data reverse instance>`, `definePageMeta({ permix: 'post.create' | { path, instance?, redirect? } })`; on the server `requirePermission(event, path, data?)` (403), `getPermix(event, name?)`, `getPermixContext(event)`.
+
+Extra instances: one file per instance in `shared/permix/<name>.ts` (`index.ts` = default), all fed the same context.
+
+Pitfalls:
+
+- `import { definePermix } from 'permix/nuxt'` fails the build — Nuxt forbids importing a module entry from runtime code; use `permix/nuxt/define`.
+- Never put secrets in the context: it is sent to the browser.
+- `prerender` / `swr` / `isr` / `cache` / `ssr: false` pages render without permissions and load them from `/_permix` after hydration — gate their UI on `isReady`.
 
 ## Solid
 
@@ -237,5 +280,6 @@ For static-only permissions (all booleans), dehydrate + hydrate + `setup` with t
 - Solid: https://github.com/letstri/permix/tree/main/examples/solid
 - Svelte: https://github.com/letstri/permix/tree/main/examples/svelte
 - Next.js (SSR): https://github.com/letstri/permix/tree/main/examples/next
+- Nuxt: https://github.com/letstri/permix/tree/main/examples/nuxt
 - Role templates: https://github.com/letstri/permix/tree/main/examples/role-based
 - ReBAC: https://github.com/letstri/permix/tree/main/examples/rebac

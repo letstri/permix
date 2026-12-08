@@ -1,7 +1,7 @@
 ---
 name: permix
 description: >-
-  Applies Permix authorization once a schema exists: permix.check() paths and ReBAC callbacks, frontend bindings (permix/react, permix/vue, permix/solid, permix/svelte) with SSR dehydrate/hydrate for Next.js, TanStack Start and React Router, server middleware (permix/express, hono, fastify, nest, trpc, orpc, node, elysia), and Better Auth sessions and access control roles (permix/better-auth). Use for anything past initial setup — checking permissions, gating UI, or protecting routes. For creating the schema and first `permix.setup()`, use permix-getting-started first.
+  Applies Permix authorization once a schema exists: permix.check() paths and ReBAC callbacks, frontend bindings (permix/react, permix/vue, permix/solid, permix/svelte) with SSR dehydrate/hydrate for Next.js, TanStack Start and React Router, the permix/nuxt module, server middleware (permix/express, hono, fastify, nest, trpc, orpc, node, elysia), and Better Auth sessions and access control roles (permix/better-auth). Use for anything past initial setup — checking permissions, gating UI, or protecting routes. For creating the schema and first `permix.setup()`, use permix-getting-started first.
 metadata:
   type: core
   library: permix
@@ -15,6 +15,7 @@ sources:
   - 'letstri/permix:docs/content/docs/guide/hydration.mdx'
   - 'letstri/permix:docs/content/docs/integrations/react.mdx'
   - 'letstri/permix:docs/content/docs/integrations/vue.mdx'
+  - 'letstri/permix:docs/content/docs/integrations/nuxt.mdx'
   - 'letstri/permix:docs/content/docs/integrations/solid.mdx'
   - 'letstri/permix:docs/content/docs/integrations/svelte.mdx'
   - 'letstri/permix:docs/content/docs/integrations/next.mdx'
@@ -40,7 +41,7 @@ Assumes a `permix` instance already exists (see **permix-getting-started**). Loa
 | Task | Reference |
 | --- | --- |
 | `permix.check()` paths, callbacks, `~all`/`~any`, ReBAC/ABAC with entity data, `isReady` | [references/check.md](references/check.md) |
-| React, Vue, Solid, or Svelte UI — `PermixProvider`, `usePermix`, `createComponents`, SSR `dehydrate`/`hydrate` for Next.js / TanStack Start / React Router | [references/frontend.md](references/frontend.md) |
+| React, Vue, Nuxt, Solid, or Svelte UI — `permix/nuxt` module, `PermixProvider`, `usePermix`, `createComponents`, SSR `dehydrate`/`hydrate` for Next.js / TanStack Start / React Router | [references/frontend.md](references/frontend.md) |
 | Protecting Express, Hono, Fastify, NestJS, tRPC, oRPC, Node, or Elysia routes — `setupMiddleware`, `checkMiddleware`, or Nest `guard` / `@Check`; Better Auth sessions and roles (`permix/better-auth`) | [references/server.md](references/server.md) |
 
 ## Rules that apply everywhere

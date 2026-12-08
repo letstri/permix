@@ -1,0 +1,201 @@
+---
+title: Nuxt
+description: A Nuxt module with per-request permissions, auto-imports and cache-safe hydration
+icon: RiTriangleLine
+---
+
+`permix/nuxt` is a Nuxt module. You describe rules once in `shared/`, return the request's context from `server/`, and check permissions anywhere: components, pages, route middleware and server routes. Composables, the `PermixCheck` component and server utilities are auto-imported.
+
+It needs no extra dependency and works with Nuxt 3.16+ and Nuxt 4.
+
+## Setup
+
+Add the module:
+
+```ts title="nuxt.config.ts"
+export default defineNuxtConfig({
+  modules: ['permix/nuxt'],
+})
+```
+
+Describe the rules as a function of a **context**: plain data about the current request, such as the user id and role:
+
+```ts title="shared/permix.ts"
+import { definePermix } from 'permix/nuxt/define'
+
+export interface Post {
+  id: string
+  authorId: string
+}
+
+export interface PermissionsContext {
+  userId: string | null
+  role: 'admin' | 'user' | 'guest'
+}
+
+export default definePermix<
+  {
+    post: ['create', { name: 'update'; type: Post }, 'delete']
+  },
+  PermissionsContext
+>(({ userId, role }) => ({
+  post: {
+    create: role !== 'guest',
+    update: (post) => role === 'admin' || post?.authorId === userId,
+    delete: role === 'admin',
+  },
+}))
+```
+
+Return the context of a request from `server/permix.ts`. It runs at most once per request:
+
+```ts title="server/permix.ts"
+export default definePermixContext(async (event) => {
+  const session = await getUserSession(event)
+
+  return {
+    userId: session.user?.id ?? null,
+    role: session.user?.role ?? 'guest',
+  }
+})
+```
+
+The same `shared/permix.ts` runs on the server and in the browser. The browser receives the context, not dehydrated booleans, and re-runs the rules with it. Function rules like `post.update` keep working on the client.
+
+<Callout type="warn">
+  The context is sent to the browser: return only JSON-serializable data the
+  user may see. Never put secrets or tokens in it.
+</Callout>
+
+## Check in components
+
+```vue title="components/PostActions.vue"
+<script setup lang="ts">
+import type { Post } from '#shared/permix'
+
+const props = defineProps<{ post: Post }>()
+const { check, isReady } = usePermix()
+</script>
+
+<template>
+  <button v-if="check('post.update', props.post)">Edit</button>
+
+  <PermixCheck path="post.delete">
+    <button>Delete</button>
+    <template #otherwise>You can't delete this post</template>
+  </PermixCheck>
+</template>
+```
+
+`check` never throws: it returns `false` until permissions are loaded, and `isReady` tells you when they are. Pass `reverse` to `PermixCheck` to render the default slot when the check fails.
+
+## Protect pages
+
+```vue title="pages/admin.vue"
+<script setup lang="ts">
+definePageMeta({ permix: 'post.delete' })
+</script>
+```
+
+A failed check aborts the navigation with a 403 error. Pass an object to redirect instead:
+
+```ts
+definePageMeta({ permix: { path: 'post.delete', redirect: '/login' } })
+```
+
+Page checks are a UX layer. Always check again in the server routes that read or change data.
+
+## Check on the server
+
+`requirePermission` throws a 403 error when the check fails:
+
+```ts title="server/api/posts.post.ts"
+export default defineEventHandler(async (event) => {
+  await requirePermission(event, 'post.create')
+  // ...
+})
+```
+
+Use `getPermix(event)` for the request's core instance and `getPermixContext(event)` for the context:
+
+```ts title="server/api/posts/[id].put.ts"
+export default defineEventHandler(async (event) => {
+  const post = await getPost(getRouterParam(event, 'id')!)
+  const permix = await getPermix(event)
+
+  if (!permix.check('post.update', post)) {
+    throw createError({ statusCode: 403 })
+  }
+  // ...
+})
+```
+
+## Multiple instances
+
+Each file in `shared/permix/` is a separate instance named after the file. `shared/permix/index.ts` (or `shared/permix.ts`) is the default one:
+
+```text
+shared/permix/
+  index.ts  → usePermix()
+  flags.ts  → usePermix('flags')
+```
+
+```ts title="shared/permix/flags.ts"
+import { definePermix } from 'permix/nuxt/define'
+
+export default definePermix<
+  { beta: ['enabled'] },
+  { role: 'admin' | 'user' | 'guest' }
+>(({ role }) => ({
+  beta: { enabled: role === 'admin' },
+}))
+```
+
+All instances receive the same context from `server/permix.ts`, and each one is typed separately:
+
+```ts
+const flags = usePermix('flags')
+flags.check('beta.enabled')
+
+definePageMeta({
+  permix: { instance: 'flags', path: 'beta.enabled', redirect: '/' },
+})
+
+// server
+const flags = await getPermix(event, 'flags')
+```
+
+## Login and logout
+
+The context changes when the session does. Call `refreshPermix()` afterwards to reload it and re-render every check:
+
+```ts
+await $fetch('/api/login', { method: 'POST', body: credentials })
+await refreshPermix()
+```
+
+## Cached and prerendered pages
+
+The HTML of `prerender`, `swr`, `isr` and `cache` routes is shared between users, and `ssr: false` pages have no server render. The module never puts permissions into those pages. The server renders them as not ready, and the browser loads the context from `/_permix` after hydration (the response is sent with `Cache-Control: private, no-store`).
+
+```ts title="nuxt.config.ts"
+export default defineNuxtConfig({
+  modules: ['permix/nuxt'],
+  routeRules: {
+    '/blog/**': { swr: 3600 }, // permissions load in the browser
+  },
+})
+```
+
+Use `isReady` there to show a placeholder while permissions load. Change the endpoint with the `permix.endpoint` option:
+
+```ts title="nuxt.config.ts"
+export default defineNuxtConfig({
+  modules: ['permix/nuxt'],
+  permix: { endpoint: '/api/_permix' },
+})
+```
+
+## Example
+
+See the [Nuxt example](https://github.com/letstri/permix/tree/main/examples/nuxt).

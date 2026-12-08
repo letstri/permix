@@ -1,0 +1,64 @@
+import type { ComputedRef } from 'vue'
+
+import { computed } from '#imports'
+
+import type { Permix } from '../../../core'
+import type { PermixDefinitionOf, PermixInstanceName } from '../../define'
+import { usePermixAppState } from './state'
+
+export interface UsePermixReturn<N extends PermixInstanceName> {
+  /**
+   * Reactive check. Returns `false` until the permission context is loaded
+   * (`isReady` is `false`), never throws.
+   */
+  check: Permix<PermixDefinitionOf<N>>['check']
+  isReady: ComputedRef<boolean>
+  /** The core instance for this Nuxt app (per request during SSR). */
+  permix: Permix<PermixDefinitionOf<N>>
+}
+
+/**
+ * Check permissions of a `shared/permix` instance in components.
+ *
+ * @example
+ * ```ts
+ * const { check } = usePermix()
+ * const flags = usePermix('flags')
+ * ```
+ */
+export function usePermix<N extends PermixInstanceName = 'default'>(
+  name?: N
+): UsePermixReturn<N> {
+  const state = usePermixAppState()
+  const key = name ?? 'default'
+  const permix = state.instances[key]
+
+  if (!permix) {
+    throw new Error(
+      `[permix] Unknown instance "${key}". Available: ${Object.keys(state.instances).join(', ') || 'none'}.`
+    )
+  }
+
+  const isReady = computed(() => state.visible.value)
+
+  const check = ((...args: Parameters<Permix<any>['check']>) => {
+    // Reading `version` re-renders templates on load and on refresh.
+    if (
+      state.version.value === 0 ||
+      !state.visible.value ||
+      !permix.isReady()
+    ) {
+      return false
+    }
+    return (permix.check as (...args: unknown[]) => boolean)(...args)
+  }) as Permix<PermixDefinitionOf<N>>['check']
+
+  return { check, isReady, permix }
+}
+
+/**
+ * Re-fetch the permission context, e.g. after login or logout.
+ */
+export function refreshPermix(): Promise<void> {
+  return usePermixAppState().refresh()
+}
