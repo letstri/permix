@@ -17,6 +17,7 @@ export default defineConfig({
     './src/elysia/index.ts',
     './src/fastify/index.ts',
     './src/solid/index.ts',
+    './src/solid/v1/index.ts',
     './src/effect/index.ts',
     './src/effect/v3/index.ts',
     './src/drizzle/index.ts',
@@ -25,10 +26,14 @@ export default defineConfig({
     './src/tanstack-start/index.ts',
     './src/nest/index.ts',
   ],
-  // `effect-v3` is a dev-only alias for effect v3; consumers import `effect`.
-  deps: { neverBundle: ['effect-v3'] },
+  // `effect-v3` and `solid-js-v1` are dev-only aliases for older majors;
+  // consumers import `effect` and `solid-js`.
+  deps: { neverBundle: ['effect-v3', /^solid-js-v1(\/|$)/] },
   outputOptions: {
-    paths: { 'effect-v3': 'effect' },
+    paths: (id) =>
+      id === 'effect-v3'
+        ? 'effect'
+        : id.replace(/^solid-js-v1(?=\/|$)/, 'solid-js'),
   },
   dts: {
     build: true,

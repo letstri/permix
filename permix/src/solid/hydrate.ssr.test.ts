@@ -1,0 +1,79 @@
+import { isServer, renderToString } from '@solidjs/web'
+import { createComponent } from 'solid-js'
+import { describe, expect, it } from 'vitest'
+
+import { createComponents, PermixHydrate, PermixProvider, usePermix } from '.'
+import type { DehydratedState, ValidateDefinition } from '../core'
+import { createPermix } from '../core'
+
+// Runs in Node without the Solid compiler, like a consumer importing the
+// published build. Catches adapter code that only works after a JSX transform.
+
+type Definition = ValidateDefinition<{ post: ['create', 'read'] }>
+
+function renderApp(
+  permix: ReturnType<typeof createPermix<Definition>>,
+  state: DehydratedState<Definition>
+) {
+  const { Check } = createComponents(permix)
+
+  const Status = () => {
+    const { check, isReady } = usePermix(permix)
+    return `${check('post.create')}:${check('post.read')}:${isReady()}`
+  }
+
+  return renderToString(() =>
+    createComponent(PermixProvider, {
+      permix,
+      get children() {
+        return createComponent(PermixHydrate, {
+          state,
+          get children() {
+            return [
+              createComponent(Status, {}),
+              '|',
+              createComponent(Check, {
+                path: 'post.create' as const,
+                children: 'can-create',
+                otherwise: 'cannot-create',
+              }),
+              '|',
+              createComponent(Check, {
+                path: 'post.read' as const,
+                reverse: true,
+                children: 'cannot-read',
+              }),
+            ]
+          },
+        })
+      },
+    })
+  )
+}
+
+describe('permix solid ssr', () => {
+  it('runs on the server build', () => {
+    expect(isServer).toBe(true)
+  })
+
+  it('renders hydrated rules on the server', () => {
+    const permix = createPermix<Definition>()
+    const html = renderApp(permix, { post: { create: true, read: false } })
+
+    expect(html).toContain('true:false:false')
+    expect(html).toContain('can-create')
+    expect(html).toContain('cannot-read')
+  })
+
+  it('keeps each render isolated from the module-level instance', () => {
+    const permix = createPermix<Definition>()
+
+    expect(
+      renderApp(permix, { post: { create: true, read: false } })
+    ).toContain('can-create')
+    expect(
+      renderApp(permix, { post: { create: false, read: false } })
+    ).toContain('cannot-create')
+    expect(permix.getRules()).toBeNull()
+  })
+})
