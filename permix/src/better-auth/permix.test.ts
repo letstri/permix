@@ -68,6 +68,37 @@ describe('better-auth createRoleRules', () => {
     expect(roleRules('superuser')).toStrictEqual(none)
   })
 
+  it('uses defaultRole for empty role values, like the admin plugin', () => {
+    const rules = createRoleRules(
+      ac,
+      { owner, admin, member },
+      {
+        defaultRole: 'member',
+      }
+    )
+
+    expect(rules(null)).toStrictEqual(roleRules('member'))
+    expect(rules(undefined)).toStrictEqual(roleRules('member'))
+    expect(rules('')).toStrictEqual(roleRules('member'))
+    expect(rules('admin')).toStrictEqual(roleRules('admin'))
+    // A non-empty unknown role is not replaced by the default.
+    expect(rules('superuser')).toStrictEqual(none)
+  })
+
+  it('denies roles without usable statements instead of throwing', () => {
+    const rules = createRoleRules(ac, {
+      member,
+      broken: { statements: null },
+      missing: {},
+      nested: { statements: { project: null } },
+    } as unknown as Record<string, typeof member>)
+
+    expect(rules('broken')).toStrictEqual(none)
+    expect(rules('missing')).toStrictEqual(none)
+    expect(rules('nested')).toStrictEqual(none)
+    expect(rules('broken,member')).toStrictEqual(roleRules('member'))
+  })
+
   it('ignores inherited object keys used as role names', () => {
     expect(roleRules('toString')).toStrictEqual(none)
     expect(roleRules('__proto__')).toStrictEqual(none)
@@ -153,6 +184,14 @@ describe('better-auth createRoleRules', () => {
     expect(rules('admin').user['impersonate-admins']).toBe(false)
   })
 
+  it('matches the admin plugin default role for users without a role', () => {
+    const rules = createRoleRules(adminDefaultAc, adminDefaultRoles, {
+      defaultRole: 'user',
+    })
+
+    expect(rules(null)).toStrictEqual(rules('user'))
+  })
+
   describe('types', () => {
     it('derives the definition from the statement', () => {
       expectTypeOf<AccessControlDefinition<typeof statement>>().toEqualTypeOf<{
@@ -216,6 +255,12 @@ describe('better-auth createRoleRules', () => {
         permix.check('project.archive', { id: 'p', ownerId: 'user-1' })
       ).toBe(true)
       expect(permix.check('comment.create')).toBe(true)
+    })
+
+    it('only accepts a configured role name as defaultRole', () => {
+      createRoleRules(ac, { owner, member }, { defaultRole: 'member' })
+      // @ts-expect-error not one of the roles
+      createRoleRules(ac, { owner, member }, { defaultRole: 'admin' })
     })
 
     it('rejects an access control without statements', () => {

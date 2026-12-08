@@ -27,6 +27,21 @@ export interface AccessControlRole {
 }
 
 /**
+ * Options for {@link createRoleRules}.
+ */
+export interface RoleRulesOptions<Name extends string> {
+  /**
+   * The role to use when the role value is empty (`null`, `undefined`, `''`).
+   *
+   * Better Auth's admin plugin treats a user without a role as
+   * `options.defaultRole`, or `'user'` when that isn't set. Pass the same value
+   * here so Permix grants what Better Auth grants. Leave it unset for the
+   * organization plugin, where every member has a role.
+   */
+  readonly defaultRole?: Name
+}
+
+/**
  * A Permix definition mirroring a Better Auth access control statement: every
  * resource becomes an entity with the statement's actions.
  *
@@ -86,10 +101,12 @@ function parseRoles(value: unknown): string[] {
  * returns a rules object where an action is `true` when **any** of the roles
  * grants it.
  *
- * Role values are split on commas (`'admin,member'`), so `member.role` and
- * `user.role` can be passed as is. Unknown role names, `null`, `undefined` and
- * any other non-string value grant nothing; they never throw, so a stale or
- * malformed role denies instead of crashing a request.
+ * Role values are split on commas and trimmed (`'admin, member'`), the way the
+ * organization plugin parses them, so `member.role` and `user.role` can be
+ * passed as is. An empty value uses `options.defaultRole` when set. Unknown role
+ * names, `null`, `undefined`, any other non-string value and roles without
+ * usable `statements` grant nothing; they never throw, so a stale or malformed
+ * role denies instead of crashing a request.
  *
  * @example
  * ```ts
@@ -105,6 +122,10 @@ function parseRoles(value: unknown): string[] {
  * roleRules('member') // { project: { create: true, delete: false } }
  * roleRules('owner,member') // { project: { create: true, delete: true } }
  * roleRules(null) // { project: { create: false, delete: false } }
+ *
+ * // Admin plugin: users without a role get the default role
+ * const userRules = createRoleRules(ac, { owner, member }, { defaultRole: 'member' })
+ * userRules(null) // { project: { create: true, delete: false } }
  * ```
  */
 export function createRoleRules<
@@ -112,14 +133,28 @@ export function createRoleRules<
   const R extends Record<string, AccessControlRole>,
 >(
   ac: AccessControlLike<S>,
-  roles: R
+  roles: R,
+  options: RoleRulesOptions<keyof R & string> = {}
 ): (role: RoleValue<keyof R & string>) => RoleRules<S> {
   const { statements } = ac
 
   return (value) => {
-    const granted = parseRoles(value)
+    const names = parseRoles(value)
+
+    if (names.length === 0 && options.defaultRole !== undefined) {
+      names.push(options.defaultRole)
+    }
+
+    // Skip roles whose `statements` isn't an object, e.g. a dynamic role
+    // mapped from a missing `permission` column, so they deny instead of
+    // throwing.
+    const granted = names
       .filter((name) => Object.hasOwn(roles, name))
-      .map((name) => roles[name].statements)
+      .map((name): unknown => roles[name]?.statements)
+      .filter(
+        (grants): grants is AccessControlRole['statements'] =>
+          typeof grants === 'object' && grants !== null
+      )
 
     // `Object.fromEntries` and `Object.hasOwn` keep keys like `__proto__` or
     // `constructor` from touching prototypes.

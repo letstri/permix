@@ -16,11 +16,10 @@ icon: RiShieldUserLine
 
 ## Rules from the session
 
-Write one function that turns a Better Auth session into rules, and import it on both the server and the client. Import `auth` as a type only, so the client bundle never loads your server config:
+Write one function that turns a Better Auth session into rules, and import it on both the server and the client:
 
 ```ts title="lib/permix.ts"
 import type { Rules } from 'permix'
-import type { auth } from './auth'
 
 export interface Post {
   id: string
@@ -36,7 +35,11 @@ export type PermissionsDefinition = {
   ]
 }
 
-export type Session = typeof auth.$Infer.Session | null
+// Only the fields the rules read, so both the server session and the client
+// session fit, whatever client plugins you use.
+export type Session = {
+  user: { id: string; role?: string | null }
+} | null
 
 export function rulesFor(session: Session): Rules<PermissionsDefinition> {
   return {
@@ -46,13 +49,14 @@ export function rulesFor(session: Session): Rules<PermissionsDefinition> {
       // Check the session first: with no session and no post, both ids are
       // `undefined` and a bare comparison would return `true`.
       update: (post) => !!session && post?.authorId === session.user.id,
-      delete: session?.user.role === 'admin', // `role` comes from the admin plugin
+      // `role` comes from the admin plugin and may hold several roles: 'admin,user'
+      delete: !!session?.user.role?.split(',').includes('admin'),
     },
   }
 }
 ```
 
-`$Infer.Session` includes fields added by your plugins and `additionalFields`, so `session.user.role` is typed when the admin plugin is enabled.
+`Session` is structural on purpose. `auth.$Infer.Session` and the client's `useSession()` type differ (the client only knows `user.role` with `adminClient()` or `inferAdditionalFields<typeof auth>()`), so a type with only the fields you read accepts both. Add fields to it as your rules need them.
 
 ### On the server
 
@@ -188,35 +192,69 @@ roleRules('admin,member') // an action is allowed when any role allows it
 roleRules(null) // everything false
 ```
 
-- **Several roles.** Better Auth stores them as a comma-separated string. Pass `member.role` or `user.role` as is, or pass an array.
-- **Unknown or missing roles.** Unknown role names, `null` and `undefined` allow nothing. Nothing throws, so a deleted role denies the request instead of crashing it.
+- **Several roles.** Better Auth stores them as a comma-separated string. Pass `member.role` or `user.role` as is, or pass an array. Names are trimmed (`'admin, member'`), as in the organization plugin. The admin plugin's `hasPermission` doesn't trim, so store admin roles without spaces or both checks can disagree.
+- **Unknown or missing roles.** Unknown role names, `null`, `undefined` and roles without a `statements` object allow nothing, unless you set `defaultRole`. Nothing throws, so a deleted or malformed role denies the request instead of crashing it.
 - **Only the statement counts.** Grants for resources or actions that aren't in `ac.statements` are ignored.
 
 ### Organization roles
 
-Read the active member's role on the server, and use `useActiveMember()` on the client:
+`auth.api.getActiveMember()` throws instead of returning `null` when the user is signed out, has no active organization or isn't a member of it. Catch Better Auth's `APIError` so those requests get deny-all rules instead of failing:
+
+```ts title="lib/active-member.ts"
+import { APIError } from 'better-auth/api'
+import { auth } from './auth'
+
+export async function getActiveMember(headers: Headers) {
+  try {
+    return await auth.api.getActiveMember({ headers })
+  } catch (error) {
+    // Signed out, no active organization, or not a member: no role.
+    if (error instanceof APIError) return null
+    throw error
+  }
+}
+```
 
 ```ts title="server.ts"
 app.use(
   permix.setupMiddleware(async ({ c }) => {
-    const member = await auth.api.getActiveMember({
-      headers: c.req.raw.headers,
-    })
+    const member = await getActiveMember(c.req.raw.headers)
 
     return roleRules(member?.role)
   })
 )
 ```
 
+On the client, use `useActiveMember()` and wait until it has loaded. Otherwise the first `setup()` runs with no member and denies everything until the request finishes:
+
 ```tsx
-const { data: member } = authClient.useActiveMember()
+const { data: member, isPending } = authClient.useActiveMember()
 
 useLayoutEffect(() => {
-  permix.setup(roleRules(member?.role))
-}, [member])
+  if (!isPending) {
+    permix.setup(roleRules(member?.role))
+  }
+}, [member, isPending])
 ```
 
-For the admin plugin, pass `session?.user.role` instead.
+### Admin plugin roles
+
+Pass `session?.user.role` instead. The admin plugin gives users without a role its `defaultRole` (`'user'` unless you change it), so pass the same default to `createRoleRules`:
+
+```ts
+import { adminAc, defaultAc, userAc } from 'better-auth/plugins/admin/access'
+
+// Or the `ac` and `roles` you pass to `admin({ ac, roles })`.
+const roleRules = createRoleRules(
+  defaultAc,
+  { admin: adminAc, user: userAc },
+  { defaultRole: 'user' } // same as admin({ defaultRole })
+)
+
+roleRules(session?.user.role)
+```
+
+Better Auth also treats every user in `admin({ adminUserIds })` as allowed to do anything, whatever their role. `createRoleRules` only sees roles, so handle those users in your own rules, for example by passing `'admin'` for them.
 
 ### Add data-aware rules
 
@@ -255,16 +293,28 @@ Role rules are plain booleans, so they also fit actions you declare with a `type
 
 ### Dynamic roles
 
-With `organization({ dynamicAccessControl: { enabled: true } })`, roles live in the database. Load them for the active organization and add them to the static roles. `listOrgRoles` needs the `ac.read` permission, which Better Auth's default roles all have:
+With `organization({ dynamicAccessControl: { enabled: true } })`, roles live in the database. Load them for the active organization and add them to the static roles. `listOrgRoles` needs the `ac.read` permission, which Better Auth's default roles all have. Like `getActiveMember`, it throws for signed-out users and users outside the organization, so load the member first and skip the roles query when there is none:
 
 ```ts
+import { APIError } from 'better-auth/api'
+import { getActiveMember } from './lib/active-member'
+
 app.use(
   permix.setupMiddleware(async ({ c }) => {
     const headers = c.req.raw.headers
-    const [activeMember, dynamicRoles] = await Promise.all([
-      auth.api.getActiveMember({ headers }),
-      auth.api.listOrgRoles({ headers }),
-    ])
+    const activeMember = await getActiveMember(headers)
+
+    if (!activeMember) {
+      return roleRules(null)
+    }
+
+    const dynamicRoles = await auth.api
+      .listOrgRoles({ headers })
+      .catch((error) => {
+        // Without `ac.read`, fall back to the static roles.
+        if (error instanceof APIError) return []
+        throw error
+      })
 
     const roles = {
       owner,
@@ -275,7 +325,7 @@ app.use(
       ),
     }
 
-    return createRoleRules(ac, roles)(activeMember?.role)
+    return createRoleRules(ac, roles)(activeMember.role)
   })
 )
 ```
@@ -374,6 +424,7 @@ Better Auth can check roles on its own with `auth.api.hasPermission` and `authCl
 
 | Export | Description |
 | --- | --- |
-| `createRoleRules(ac, roles)` | Returns `(role) => rules`. `role` is a role name, a comma-separated string, an array, `null` or `undefined`. |
+| `createRoleRules(ac, roles, options?)` | Returns `(role) => rules`. `role` is a role name, a comma-separated string, an array, `null` or `undefined`. `options.defaultRole` is used when the role is empty. |
+| `RoleRulesOptions` | The `options` type: `{ defaultRole?: keyof roles }`. |
 | `AccessControlDefinition<typeof statement>` | A Permix definition with one entity per statement resource. |
 | `RoleRules<typeof statement>` | The return type of `roleRules(role)`: a `boolean` for every statement action. |
