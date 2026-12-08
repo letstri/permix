@@ -244,7 +244,7 @@ For Web Standard `Request` / `Response` handlers, use [`permix/server`](/docs/in
 
 ### Better Auth
 
-The Better Auth integration is removed: no `permix/better-auth`, `permixPlugin`, `permixClient`, or `createPermix<Definition, Session>`. Map each role to a rules object yourself (the booleans `roleToRules()` produced) and pass it to `permix.setup()`.
+The v3 Better Auth plugin is removed: no `permixPlugin`, `permixClient`, `createPermix<Definition, Session>` or `/permix/permissions` endpoint. Resolve the session where your adapter sets up rules instead: `setupMiddleware` for most server adapters, `setupContext` for tRPC and oRPC, and `setup()` for `permix/next`. For Better Auth access control roles, `createRoleRules(ac, roles)` from `permix/better-auth` replaces `roleToRules()`. See [Better Auth](/docs/integrations/better-auth).
 
 ## 7. New packages
 
@@ -260,6 +260,7 @@ Optional; migrate the core API first.
 | `permix/drizzle`        | Rules from Drizzle v1 schema                |
 | `permix/drizzle/legacy` | Drizzle v0 (`>=0.30 <1`)                    |
 | `permix/effect`         | Effect `Layer` / `Context`                  |
+| `permix/better-auth`    | Rules from Better Auth access control roles |
 
 See the [examples](https://github.com/letstri/permix/tree/main/examples).
 
@@ -271,7 +272,7 @@ See the [examples](https://github.com/letstri/permix/tree/main/examples).
 4. Use `path="entity.action"` on `<Check>` and gate on `isReady` before `check()`.
 5. After `hydrate()`, call `setup()` for function rules; replace `hook('hydrate')` with `hook('setup')`.
 6. tRPC/oRPC: `setupContext`, dot-path `checkMiddleware`, `onForbidden`.
-7. Remove the [Better Auth](#better-auth) plugin if used.
+7. Replace the v3 [Better Auth](#better-auth) plugin with adapter middleware and `createRoleRules`, if used.
 8. Run your typecheck and tests.
 
 ## What stayed the same
