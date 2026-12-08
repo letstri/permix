@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 
 import type { DehydratedState, Permix, ValidateDefinition } from '../core'
+import type { NextPermix } from './permix'
 import { createPermix } from './permix'
 
 // Simulates Next.js: inside a render, `cache()` memoizes per request (the
@@ -175,6 +176,16 @@ describe('next createPermix(rules)', () => {
       expectTypeOf(permix.dehydrate()).toEqualTypeOf<
         DehydratedState<Definition>
       >()
+    })
+
+    it('keeps ReturnType<typeof createPermix<D>> synchronous', () => {
+      // `ReturnType` reads the last overload; it must stay the 4.x helper.
+      expectTypeOf<ReturnType<typeof createPermix<Definition>>>().toEqualTypeOf<
+        NextPermix<Definition>
+      >()
+      expectTypeOf<
+        ReturnType<ReturnType<typeof createPermix<Definition>>['check']>
+      >().toEqualTypeOf<boolean>()
     })
 
     it('makes createPermix<D>(rules) asynchronous', () => {

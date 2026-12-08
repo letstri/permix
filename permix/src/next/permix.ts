@@ -17,13 +17,13 @@ interface NextPermixBase<D extends Definition> {
   /** Create a reusable rule set; see Templates in the docs. */
   template: <T = void>(
     rules: Rules<D> | ((param: T) => Rules<D>)
-  ) => (() => Rules<D>) | ((param: T) => Rules<D>)
+  ) => (param: T) => Rules<D>
   /** Listen to `setup`, `ready` or `check` on every request's instance. */
   hook: InstanceFactory<D>['hook']
   /** Like `hook`, but only for the first request that emits the event. */
   hookOnce: InstanceFactory<D>['hookOnce']
-  readonly $inferDefinition: D
-  readonly $inferPath: RulesPaths<D>
+  $inferDefinition: D
+  $inferPath: RulesPaths<D>
 }
 
 /**
@@ -94,10 +94,12 @@ export interface NextAsyncPermix<
  *
  * @link https://permix.letstri.dev/docs/integrations/next
  */
-export function createPermix<D extends Definition>(): NextPermix<D>
+// The no-argument overload stays last: `ReturnType<typeof createPermix<D>>`
+// reads the last overload, and must keep returning the synchronous helper.
 export function createPermix<D extends Definition>(
   rules: () => MaybePromise<Rules<D>>
 ): NextAsyncPermix<D>
+export function createPermix<D extends Definition>(): NextPermix<D>
 export function createPermix<D extends Definition>(
   rules?: () => MaybePromise<Rules<D>>
 ): NextPermix<D> | NextAsyncPermix<D> {
