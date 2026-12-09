@@ -21,40 +21,32 @@ sources:
 
 Docs: https://permix.letstri.dev/docs/quick-start
 
-Upgrading from v3? Use action tuples, not `{ action, dataType }` — https://permix.letstri.dev/docs/migration-v3-to-v4
+From v3? Use action tuples, not `{ action, dataType }` — https://permix.letstri.dev/docs/migration-v3-to-v4
 
 ## Install
 
 ```bash
-pnpm add permix
-# or npm install permix / yarn add permix
+pnpm add permix # or npm / yarn
 ```
 
 ## 1. Define the permission schema (once)
 
-Create a shared module (e.g. `lib/permix.ts`). The generic on `createPermix<D>()` is the source of truth for all paths and rules.
-
-**Nested resources** (most common):
+Shared module (e.g. `lib/permix.ts`). Generic `D` of `createPermix<D>()` = source of truth for all paths/rules. Shapes:
 
 ```ts
 import { createPermix } from 'permix'
 
+// nested resources (most common)
 export const permix = createPermix<{
   post: ['create', 'read', 'update', 'delete']
   comment: ['create', 'read']
 }>()
-```
 
-**Flat list** (single resource):
+// flat list (single resource)
+createPermix<['read', 'write']>()
 
-```ts
-export const permix = createPermix<['read', 'write']>()
-```
-
-**Deep tree** (orgs, workspaces, etc.):
-
-```ts
-export const permix = createPermix<{
+// deep tree (orgs, workspaces)
+createPermix<{
   workspace: {
     billing: ['view', 'update']
     member: ['invite', 'remove']
@@ -62,37 +54,26 @@ export const permix = createPermix<{
 }>()
 ```
 
-Every action you declare in `D` must appear in every `setup()` call (use `false` to deny).
+Every action in `D` must appear in every `setup()` call (`false` to deny).
 
 ## 2. Assign rules with `setup`
 
 ```ts
 permix.setup({
-  post: {
-    create: true,
-    read: true,
-    update: false,
-    delete: false,
-  },
-  comment: {
-    create: true,
-    read: true,
-  },
+  post: { create: true, read: true, update: false, delete: false },
+  comment: { create: true, read: true },
 })
 ```
 
-- Static leaf: `boolean`
-- Depends on resource at check time: `(data) => boolean` (see **permix** skill, `references/check.md`)
-- Call `setup` after login, on route change, or when the active user/tenant changes — it **replaces** previous rules.
+- Leaf: `boolean`, or `(data) => boolean` when it depends on the resource at check time (**permix** skill, `references/check.md`).
+- `setup` **replaces** previous rules. Call after login, on route change, or when active user/tenant changes.
 
 ## 3. Optional: initial rules at construction
 
-Skip a separate bootstrap step when rules are known upfront:
+Rules known upfront → no separate bootstrap:
 
 ```ts
-export const permix = createPermix<{
-  post: ['read']
-}>({
+export const permix = createPermix<{ post: ['read'] }>({
   post: { read: true },
 })
 
@@ -105,37 +86,27 @@ permix.isReady() // true immediately
 const admin = permix.template({
   post: { create: true, read: true, update: true, delete: true },
 })
-
 const member = permix.template({
   post: { create: false, read: true, update: true, delete: false },
 })
 
-// After resolving the user's role:
-permix.setup(admin())
-```
+permix.setup(admin()) // after resolving user's role
 
-Dynamic template (parameters):
-
-```ts
+// parameterized
 const forUser = permix.template((user: User) => ({
-  post: {
-    update: (post) => post.authorId === user.id,
-  },
+  post: { update: (post) => post.authorId === user.id },
 }))
-
 permix.setup(forUser(currentUser))
 ```
 
 ## 5. Typed rules factory — `createRules`
 
-Use when rules live in another file but must stay type-safe:
+Type-safe rules in another file:
 
 ```ts
 import { createPermix, createRules } from 'permix'
 
-const rules = createRules<{
-  post: ['create']
-}>({
+const rules = createRules<{ post: ['create'] }>({
   post: { create: true },
 })
 
@@ -148,26 +119,21 @@ permix.setup(rules)
 permix.check('post.read') // boolean
 ```
 
-Before `setup`, `check` throws `PermixNotReadyError`. Unknown paths throw `PermixRuleNotDefinedError`.
+Before `setup` → throws `PermixNotReadyError`. Unknown path → `PermixRuleNotDefinedError`.
 
 ## 7. React to permission changes (optional)
 
 ```ts
-permix.hook('setup', () => {
-  // re-run when rules change (e.g. refresh UI cache)
-})
-
-permix.hookOnce('ready', () => {
-  // first successful setup only
-})
+permix.hook('setup', () => {}) // every rules change (e.g. refresh UI cache)
+permix.hookOnce('ready', () => {}) // first successful setup only
 ```
 
 Docs: https://permix.letstri.dev/docs/guide/events
 
 ## Checklist for new apps
 
-- [ ] Single exported `permix` instance (same reference everywhere)
+- [ ] One exported `permix` instance (same reference everywhere)
 - [ ] Schema covers every permission the app uses
-- [ ] `setup` runs when auth/session is known
-- [ ] UI waits for `isReady` or handles not-ready (see **permix** skill, `references/frontend.md`)
-- [ ] Server routes use middleware (see **permix** skill, `references/server.md`) — never rely on client checks alone
+- [ ] `setup` runs once auth/session known
+- [ ] UI waits for `isReady` or handles not-ready (**permix** skill, `references/frontend.md`)
+- [ ] Server routes use middleware (**permix** skill, `references/server.md`) — never client checks alone

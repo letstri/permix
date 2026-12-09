@@ -6,32 +6,7 @@ export interface ActionSpec {
 
 export type Action = string | ActionSpec
 
-/**
- * The full type of a permissions tree passed to `createPermix<D>()`.
- *
- * @example Flat
- * ```ts
- * type D = ['read', 'write']
- * ```
- *
- * @example One level
- * ```ts
- * type D = {
- *   post: ['create', 'read']
- *   user: ['invite']
- * }
- * ```
- *
- * @example Deeply nested
- * ```ts
- * type D = {
- *   workspace: {
- *     member: ['invite', 'remove']
- *     billing: ['view', 'update']
- *   }
- * }
- * ```
- */
+/** Permissions tree for `createPermix<D>()`: an action array or nested objects of them. */
 export type Definition = readonly Action[] | { [key: string]: Definition }
 
 // Caps recursion depth, like `RulesPaths`.
@@ -48,7 +23,7 @@ type Depth = [
   unknown,
 ]
 
-/** A name that would break dot-paths: it contains `.` or starts with `~`. */
+/** Name containing `.` or starting with `~` (breaks dot-paths). */
 type InvalidName<N> = N extends `${string}.${string}` | `~${string}` ? N : never
 
 type InvalidNames<D, N extends unknown[] = Depth> = N extends [
@@ -63,17 +38,8 @@ type InvalidNames<D, N extends unknown[] = Depth> = N extends [
   : never
 
 /**
- * Check a definition where you declare it, instead of where it is first
- * passed to `createPermix`. Resolves to `D` when it is valid, or to an error
- * message naming the entity or action that contains `.` or starts with `~`
- * (both would break dot-paths such as `post.~all`).
- *
- * @example
- * ```ts
- * export type PermissionsDefinition = ValidateDefinition<{
- *   post: ['create', 'read']
- * }>
- * ```
+ * Validate a definition where it is declared. Resolves to `D`, or to an error naming the
+ * entity/action that contains `.` or starts with `~` (both break dot-paths like `post.~all`).
  */
 export type ValidateDefinition<D extends Definition> = [
   InvalidNames<D>,

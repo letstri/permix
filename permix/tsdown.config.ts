@@ -30,8 +30,7 @@ export default defineConfig({
     './src/nest/index.ts',
     './src/nuxt/index.ts',
     './src/nuxt/define.ts',
-    // Nuxt module runtime: loaded by path and transpiled by Nuxt/Nitro, which
-    // provide the `#imports` / `#permix/*` virtual modules.
+    // Nuxt runtime: loaded by path, transpiled by Nuxt/Nitro (provide `#imports`, `#permix/*`).
     './src/nuxt/runtime/app/plugin.ts',
     './src/nuxt/runtime/app/composables.ts',
     './src/nuxt/runtime/app/components.ts',
@@ -40,13 +39,11 @@ export default defineConfig({
     './src/nuxt/runtime/server/handler.ts',
     './src/nuxt/runtime/server/utils.ts',
   ],
-  // `effect-v3` and `solid-js-v1` are dev-only aliases for older majors;
-  // consumers import `effect` and `solid-js`. `#…` specifiers are Nuxt/Nitro
-  // virtual modules, resolved in the app.
+  // `effect-v3`/`solid-js-v1`: dev-only aliases (consumers import `effect`/`solid-js`).
+  // `#…`: Nuxt/Nitro virtual modules, resolved in the app.
   deps: { neverBundle: ['effect-v3', /^solid-js-v1(\/|$)/, /^#/] },
   outputOptions: {
-    // Chunks of the Nuxt runtime import `#imports`, so they must stay inside
-    // `dist/nuxt/runtime`, the directory the module asks Nuxt to transpile.
+    // Nuxt runtime chunks import `#imports`: keep them in `dist/nuxt/runtime` (transpiled by Nuxt).
     chunkFileNames: (chunk) =>
       chunk.moduleIds.some((id) =>
         id.replaceAll('\\', '/').includes('/src/nuxt/runtime/')
@@ -66,12 +63,11 @@ export default defineConfig({
       const file = await readFile('./dist/react/index.mjs', 'utf-8')
       await writeFile('./dist/react/index.mjs', `'use client';\n\n${file}`)
 
-      // Nuxt writes auto-import types as extensionless paths, which
-      // TypeScript resolves to `.d.ts` but never to `.d.mts`.
+      // Nuxt auto-import types use extensionless paths; TS resolves `.d.ts`, never `.d.mts`.
       for await (const dts of glob('./dist/nuxt/runtime/**/*.d.mts')) {
         const name = path.basename(dts, '.d.mts')
         const source = await readFile(dts, 'utf-8')
-        // `export *` skips the default export (plugin, middleware, handler).
+        // `export *` skips default exports (plugin, middleware, handler).
         const hasDefault = /\bexport default\b|\bas default\b/.test(source)
         await writeFile(
           dts.replace(/\.d\.mts$/, '.d.ts'),

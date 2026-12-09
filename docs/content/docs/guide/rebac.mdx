@@ -4,7 +4,7 @@ description: Model ReBAC with closures and data-based rules
 icon: RiLinksLine
 ---
 
-Relationship-based access control (ReBAC) grants permissions from how entities relate: ownership, team membership, sharing. Permix needs no extra API for it: a rule captures the actor when you call `setup` and receives the resource when you call `check`.
+Relationship-based access control (ReBAC) grants permissions from how entities relate: ownership, team membership, sharing. Permix needs no extra API: a rule captures the actor at `setup` and receives the resource at `check`.
 
 ```mermaid
 graph LR
@@ -16,7 +16,7 @@ graph LR
 
 ## Ownership
 
-The author of a document can change it.
+A document's author can update it.
 
 ```ts
 import { createPermix } from 'permix'
@@ -46,7 +46,7 @@ permix.check('doc.update', { id: 'doc-2', authorId: 'user-2', teamId: 't' }) // 
 
 ## Teams and sharing
 
-Combine relations in one rule set: teammates can read team documents, and documents can be shared with a user at the `read`, `write` or `admin` level. Wrap the function in a [template](/docs/guide/template) to reuse it.
+Combine relations in one rule set: teammates can read team documents, and documents can be shared with a user at `read`, `write` or `admin` level. Wrap the function in a [template](/docs/guide/template) to reuse it.
 
 ```ts
 type ShareLevel = 'read' | 'write' | 'admin'
@@ -93,9 +93,8 @@ permix.check((c) => c('doc.read', doc) || c('doc.admin', doc))
 ## Limits
 
 <Callout>
-  This pattern works when the relation data is already in memory at `setup` or
-  `check` time. For async lookups on every check or graph traversal (for example
-  nested folders), follow [this
-  issue](https://github.com/letstri/permix/issues/25) for first-class ReBAC
-  support.
+  This works when relation data is already in memory at `setup` or `check` time.
+  For async lookups per check or graph traversal (e.g. nested folders), follow
+  [this issue](https://github.com/letstri/permix/issues/25) for first-class
+  ReBAC support.
 </Callout>

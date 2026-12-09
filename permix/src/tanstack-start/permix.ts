@@ -19,9 +19,8 @@ export interface SetupContext {
 }
 
 /**
- * The subset of TanStack Start's request middleware server options that
- * {@link createSetupHandler} needs. Kept structural so the handler stays
- * assignable across TanStack Start versions (peer dependency is `>=1`).
+ * Request middleware server options {@link createSetupHandler} needs. Structural
+ * so it stays assignable across TanStack Start versions (peer `>=1`).
  */
 export interface SetupHandlerContext {
   request: Request
@@ -35,23 +34,16 @@ export interface MiddlewareContext {
 
 export interface PermixOptions<D extends Definition> {
   /**
-   * Called when a `checkMiddleware` denies the request. By default a
-   * `PermixForbiddenError` (with `status: 403`) is thrown and the server
-   * function's HTTP response status is set to `403`.
-   *
-   * Throw a `redirect()` / `Response`, or your own error here to customise the
-   * behaviour.
+   * Called when `checkMiddleware` denies. Default: throw `PermixForbiddenError`
+   * (`status: 403`) and set the server function's response status to `403`.
+   * Throw a `redirect()`, `Response`, or your own error to customise.
    */
   onForbidden?: (
     params: CheckContext<D> & MiddlewareContext
   ) => MaybePromise<FunctionServerResultWithContext<any, any, any, any, any>>
 }
 
-/**
- * The function middleware `checkMiddleware` returns. Use it in
- * `createServerFn().middleware([...])` or
- * `createStart({ functionMiddleware: [...] })`.
- */
+/** Returned by `checkMiddleware`; use in `createServerFn().middleware()` or `createStart({ functionMiddleware })`. */
 // eslint-disable-next-line typescript/no-empty-object-type
 export type CheckMiddleware = FunctionMiddlewareAfterServer<
   {},
@@ -73,13 +65,11 @@ type CheckMiddlewareResult = FunctionServerResultWithContext<
 >
 
 /**
- * TanStack Start catches what function middleware throws and serializes it
- * with the response status, `200` unless set, so the `status` on
- * `PermixForbiddenError` is not read there. Set `403` when the request is the
- * HTTP call of this server function, not a page that called it during SSR.
- *
- * `@tanstack/react-start/server` is server-only: a static import would pull
- * it into client bundles, so it is loaded when a denial happens.
+ * Start serializes function middleware throws with the response status (`200`
+ * unless set), ignoring `PermixForbiddenError.status`. Set `403` only when the
+ * request is this server function's HTTP call, not an SSR page calling it.
+ * `@tanstack/react-start/server` is imported lazily: a static import would pull
+ * it into client bundles.
  */
 async function setForbiddenStatus(serverFnId: string | undefined) {
   if (!serverFnId) {
@@ -93,7 +83,7 @@ async function setForbiddenStatus(serverFnId: string | undefined) {
       setResponseStatus(403)
     }
   } catch {
-    // Outside the Start server runtime there is no response to update.
+    // No response to update outside the Start server runtime.
   }
 }
 
@@ -110,33 +100,11 @@ function buildPermix<D extends Definition>(
   >(resolveKey, (context, key) => context?.[key] as PermixCore<D> | undefined)
 
   /**
-   * Build the server handler used by {@link setupMiddleware}, for passing to
-   * your own `createMiddleware().server(...)` call.
-   *
-   * Prefer `setupMiddleware()` unless the callback reaches for server-only
-   * imports (a database client, an auth library, `node:` builtins). TanStack
-   * Start strips `.server()` bodies from the client bundle by matching
-   * `createMiddleware().server(...)` **in your own source**. It cannot see the
-   * `.server()` call hidden inside `setupMiddleware()`, so those imports stay
-   * in the client graph and surface as `Buffer is not defined` or externalized
-   * `node:` module warnings in the browser.
-   *
-   * Writing the `.server()` boundary yourself puts the callback where the
-   * compiler can strip it.
-   *
-   * @example
-   * ```ts
-   * import { createMiddleware } from '@tanstack/react-start'
-   * import { auth } from './lib/auth'
-   * import { permix } from './lib/permix'
-   *
-   * export const permixMiddleware = createMiddleware().server(
-   *   permix.createSetupHandler(async ({ request }) => {
-   *     const session = await auth.api.getSession({ headers: request.headers })
-   *     return { post: { create: !!session, read: true } }
-   *   }),
-   * )
-   * ```
+   * Server handler behind {@link setupMiddleware}, for your own
+   * `createMiddleware().server(...)`. Use it when the callback imports
+   * server-only code: Start strips `.server()` bodies only when written in your
+   * source, so imports inside `setupMiddleware()` leak to the client (`Buffer is
+   * not defined`, externalized `node:` warnings).
    *
    * @link https://permix.letstri.dev/docs/integrations/tanstack-start#server-only-imports-in-the-setup-callback
    */
@@ -154,14 +122,9 @@ function buildPermix<D extends Definition>(
   }
 
   /**
-   * TanStack Start middleware that creates a request-scoped Permix instance,
-   * calls `setup()` with the resolved rules, and stores it in the server context.
-   *
-   * Register it globally via `createStart({ requestMiddleware: [...] })` so it
-   * runs for every request, or attach it to specific server routes.
-   *
-   * If the callback imports server-only code, use {@link createSetupHandler}
-   * instead so TanStack Start can strip it from the client bundle.
+   * Request middleware: creates a request-scoped instance, runs `setup()`, stores
+   * it in server context. Register in `createStart({ requestMiddleware })` or on
+   * server routes. For server-only imports in the callback use {@link createSetupHandler}.
    */
   function setupMiddleware(
     callbackOrRules:
@@ -171,17 +134,7 @@ function buildPermix<D extends Definition>(
     return createMiddleware().server(createSetupHandler(callbackOrRules))
   }
 
-  /**
-   * TanStack Start middleware that enforces a permission check before the
-   * server function handler runs.
-   *
-   * @example
-   * ```ts
-   * export const createPost = createServerFn({ method: 'POST' })
-   *   .middleware([permix.checkMiddleware('post.create')])
-   *   .handler(() => { ... })
-   * ```
-   */
+  /** Function middleware that checks a permission before the server function handler. */
   function checkMiddleware(...args: CheckArgs<D>): CheckMiddleware {
     return createMiddleware({ type: 'function' }).server(
       async ({
@@ -193,8 +146,7 @@ function buildPermix<D extends Definition>(
           return await next()
         }
 
-        // `forbid` only resolves with a result `onForbidden` produced (from
-        // `next()`); everything else throws the default 403.
+        // Resolves only with `onForbidden`'s `next()` result; otherwise throws 403.
         return (await adapter.forbid(
           args,
           { next },
@@ -210,9 +162,7 @@ function buildPermix<D extends Definition>(
     )
   }
 
-  /**
-   * Serialize the request's permission state for client hydration.
-   */
+  /** Serialize the request's permission state for client hydration. */
   function dehydrate(
     context: Record<string | symbol, unknown> | null | undefined
   ): DehydratedState<D> {
@@ -231,48 +181,10 @@ function buildPermix<D extends Definition>(
 }
 
 /**
- * Create a per-request Permix helper for TanStack Start.
- *
- * Uses TanStack Start's per-request server context to share a single Permix
- * instance across global middleware, server routes, server functions, and the
- * router for the lifetime of each request.
- *
- * Use `.contextKey('name')` to get a factory with a custom context key
- * (defaults to `'__permix'`). It returns a new factory, so call it before
- * registering hooks.
- *
- * @example
- * ```ts
- * // lib/permix.ts
- * import { createPermix } from 'permix/tanstack-start'
- *
- * export const permix = createPermix<{
- *   post: ['create', 'read', 'update', 'delete']
- * }>()
- * ```
- *
- * ```ts
- * // src/start.ts
- * import { createStart } from '@tanstack/react-start'
- * import { getSession } from './lib/auth'
- * import { permix } from './lib/permix'
- *
- * export const startInstance = createStart(() => ({
- *   requestMiddleware: [
- *     permix.setupMiddleware(async ({ request }) => {
- *       const session = await getSession(request)
- *       return {
- *         post: {
- *           create: !!session,
- *           read: true,
- *           update: session?.role === 'admin',
- *           delete: session?.role === 'admin',
- *         },
- *       }
- *     }),
- *   ],
- * }))
- * ```
+ * Per-request Permix for TanStack Start: one instance per request, shared via
+ * server context across middleware, server routes, server functions and router.
+ * `.contextKey('name')` returns a new factory with a custom key (default
+ * `'__permix'`); call it before registering hooks.
  *
  * @link https://permix.letstri.dev/docs/integrations/tanstack-start
  */
@@ -297,10 +209,8 @@ export type TanStackStartPermix<D extends Definition> = ReturnType<
   typeof buildPermix<D>
 > & {
   /**
-   * Returns a new, independent factory that stores the instance under
-   * `newKey`. The original factory keeps its key. Options carry over; hooks
-   * registered on the original do not, so call `.contextKey()` before
-   * registering hooks.
+   * New independent factory using `newKey`; original keeps its key. Options carry
+   * over, hooks do not: call before registering hooks.
    */
   contextKey: (newKey: string) => TanStackStartPermix<D>
 }

@@ -27,7 +27,7 @@ describe('permix react ssr', () => {
   })
 
   it('renders `state` even when the provider instance is set up', () => {
-    // The browser's hydration pass renders `state` too, then `setup()` rules.
+    // Browser hydration renders `state` too, then `setup()` rules.
     const permix = createPermix<{ post: ['read'] }>({ post: { read: false } })
     const { Check } = createComponents(permix)
 

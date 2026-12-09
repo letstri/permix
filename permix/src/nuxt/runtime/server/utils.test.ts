@@ -103,7 +103,7 @@ describe('permix/nuxt server utils', () => {
   })
 
   it('keeps function rules working on the server', async () => {
-    // The instance registry is generated per app; type this one by hand.
+    // Instance registry is generated per app; typed by hand.
     const permix = (await getPermix(
       createEvent('alice') as any
     )) as unknown as Permix<{
@@ -177,8 +177,7 @@ describe('permix/nuxt server utils', () => {
     const flags = await getPermix(event as any, 'flags' as 'default')
     expect(permix.isReady()).toBe(false)
     expect(flags.isReady()).toBe(false)
-    // Denies instead of throwing `PermixNotReadyError`, so handlers that call
-    // `check()` themselves reach their own 403 branch.
+    // Denies instead of throwing `PermixNotReadyError`, so handlers reach their own 403.
     expect(permix.check('post.create')).toBe(false)
     expect(
       (permix.check as (...args: unknown[]) => boolean)(
@@ -189,12 +188,12 @@ describe('permix/nuxt server utils', () => {
     await expect(
       requirePermission(event as any, 'post.create')
     ).rejects.toMatchObject({ status: 403 })
-    // No context to return: `getPermixContext` rejects with the cause.
+    // No context: `getPermixContext` rejects with the cause.
     await expect(getPermixContext(event as any)).rejects.toThrow(
       'session store down'
     )
 
-    // Logged once per request, however many instances read it.
+    // Logged once per request, regardless of instance count.
     expect(error).toHaveBeenCalledOnce()
     expect(error).toHaveBeenCalledWith(
       expect.stringContaining('server/permix.ts'),

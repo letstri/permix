@@ -22,10 +22,9 @@ export type CheckProps<D extends Definition, P extends RulesPaths<D>> = {
 } & CheckDataProps<DataAtPath<D, P>>
 
 /**
- * `<Check>` bound to a definition and generic over `path`, so `data` is typed
- * for the action at that path. The call signature is the Svelte 5 component
- * shape; the construct signature is what svelte-check uses to infer `path`
- * in markup (the same shape Svelte gives a component with `generics`).
+ * `<Check>` generic over `path` so `data` is typed per action. Call signature:
+ * Svelte 5 component; construct signature: lets svelte-check infer `path` in
+ * markup (as with `generics`).
  */
 export interface CheckComponent<D extends Definition> {
   <P extends RulesPaths<D>>(
@@ -43,10 +42,8 @@ export interface PermixComponents<D extends Definition> {
 }
 
 /**
- * Creates type-safe Permix components for Svelte bound to your instance. Only
- * its type is used; `<Check>` reads the instance from the nearest
- * `<PermixProvider>`.
- *
+ * Type-safe Svelte components; `permix` only types them, `<Check>` reads the
+ * nearest `<PermixProvider>`.
  * @link https://permix.letstri.dev/docs/integrations/svelte
  */
 export function createComponents<D extends Definition>(

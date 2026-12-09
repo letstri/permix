@@ -13,8 +13,7 @@ type PermissionsDefinition = ValidateDefinition<{
 
 describe('tanstack-start → react hydration round-trip', () => {
   it('hydrates dehydrated server state on the client', async () => {
-    // Server: run the setup middleware to populate a request-scoped instance,
-    // then dehydrate it the way a route loader would before sending to the client.
+    // Server: setup middleware, then dehydrate as a route loader would.
     const permixServer = createStartPermix<PermissionsDefinition>()
 
     let context: Record<string, unknown> = {}

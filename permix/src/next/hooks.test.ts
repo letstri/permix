@@ -6,8 +6,7 @@ const scope = vi.hoisted(() => ({
   request: null as Map<unknown, unknown> | null,
 }))
 
-// Simulates React's `cache()` in a Next.js server: memoized per request,
-// uncached outside of one (for example at module scope).
+// Simulates Next.js `cache()`: memoized per request, uncached outside one.
 vi.mock('react', async () => {
   const actual = await vi.importActual<typeof import('react')>('react')
   return {

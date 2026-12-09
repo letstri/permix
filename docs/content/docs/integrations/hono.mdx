@@ -4,7 +4,7 @@ description: Check permissions in Hono routes
 icon: RiFireLine
 ---
 
-`permix/hono` sets up a Permix instance for each request and checks permissions with route middleware.
+`permix/hono` sets up a per-request instance and checks permissions in route middleware.
 
 ## Setup
 
@@ -41,11 +41,11 @@ app.get('/posts', permix.checkMiddleware('post.read'), (c) =>
 )
 ```
 
-`setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work in the setup callback.
+`setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes [`check`](/docs/guide/check)'s arguments; [templates](/docs/guide/template) work in the setup callback.
 
 ## Typed context
 
-`c` is untyped (`Context<any>`) by default: `app.use()` can't pass your app's `Env` into the callback. Pass the `Env` yourself to type `c.get()` and `c.var`, either to `createPermix` (it then also types `c` in `onForbidden`):
+`c` is `Context<any>` by default: `app.use()` can't pass your app's `Env` to the callback. To type `c.get()` and `c.var`, pass the `Env` to `createPermix` (also types `c` in `onForbidden`):
 
 ```ts
 import { createMiddleware } from 'hono/factory'
@@ -79,7 +79,7 @@ app.use(
 )
 ```
 
-or per call, as `permix.setupMiddleware<AppEnv>(...)` and `permix.checkMiddleware<AppEnv>(...)`. When `createPermix` has an `Env`, a per-call `Env` on `checkMiddleware` must extend it.
+or per call: `permix.setupMiddleware<AppEnv>(...)`, `permix.checkMiddleware<AppEnv>(...)`. A per-call `Env` on `checkMiddleware` must extend the factory's `Env`, if set.
 
 ## Check in a handler
 
@@ -95,21 +95,21 @@ app.put('/posts/:id', async (c) => {
 })
 ```
 
-`get(c)` returns `null` when `setupMiddleware` has not run; `getOrThrow(c)` throws `PermixNotFoundError` instead. `getRules(c)` returns the request's rules, or `null`.
+`get(c)` returns `null` if `setupMiddleware` hasn't run; `getOrThrow(c)` throws `PermixNotFoundError`. `getRules(c)` returns the request's rules or `null`.
 
 ## Context key
 
-The instance is stored with `c.set()` under a unique `Symbol('permix')` per factory, and `permix.key` returns the key. `.contextKey('name')` returns a new, independent factory that uses a string key, for example to read it with `c.get('permix')`; the original keeps its own key. Hooks don't carry over, so call `.contextKey()` first and register hooks on the factory it returns:
+The instance is stored with `c.set()` under a unique `Symbol('permix')` per factory; `permix.key` returns it. `.contextKey('name')` returns a new, independent factory using a string key (e.g. to read `c.get('permix')`); the original keeps its key. Hooks don't carry over, so call `.contextKey()` first and register hooks on its result:
 
 ```ts
 const permix = createPermix<Definition>().contextKey('permix')
 ```
 
-When `setupMiddleware` has not run for the request, `checkMiddleware` throws `PermixNotFoundError`, which reaches `app.onError`.
+If `setupMiddleware` hasn't run, `checkMiddleware` throws `PermixNotFoundError` to `app.onError`.
 
 ## Forbidden response
 
-A denied `checkMiddleware` responds with `403` and `{ error: 'Forbidden' }`. Pass `onForbidden` to return your own `Response`:
+A denied `checkMiddleware` responds `403` with `{ error: 'Forbidden' }`. `onForbidden` can return your own `Response`:
 
 ```ts
 const permix = createPermix<Definition>({
@@ -118,8 +118,8 @@ const permix = createPermix<Definition>({
 })
 ```
 
-The handler receives `c`, the checked `path` (`null` for callback checks) and its `data`. It may also return nothing: any value that isn't a `Response` (such as `undefined`) sends the default `403`, even if the handler assigned `c.res`, so a denied request never reaches the route.
+It receives `c`, the checked `path` (`null` for callback checks) and `data`. Any non-`Response` return (e.g. `undefined`) sends the default `403`, even if the handler assigned `c.res`; a denied request never reaches the route.
 
 ## Hooks
 
-Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` fires on every check, and `hookOnce` fires for the first request only. See [Events](/docs/guide/events).
+Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` on every check; `hookOnce` fires for the first request only. See [Events](/docs/guide/events).

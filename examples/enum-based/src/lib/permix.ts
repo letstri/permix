@@ -4,7 +4,6 @@ import { createComponents } from 'permix/react'
 import { PostPermission, UserPermission } from './permissions'
 import { getUser } from './user'
 
-// Define permix instance
 export const permix = createPermix<{
   post: [
     PostPermission.Create,
@@ -20,10 +19,9 @@ export const permix = createPermix<{
   ]
 }>()
 
-// Not necessary, but you can use components to check permissions
+// Optional: components for checks
 export const { Check } = createComponents(permix)
 
-// Define the permissions for each role
 export const adminPermissions = permix.template({
   post: {
     [PostPermission.Create]: true,
@@ -39,7 +37,7 @@ export const adminPermissions = permix.template({
   },
 })
 
-// You can also use string literals - TypeScript will infer the enum type
+// String literals work too; TypeScript infers the enum type
 export const userPermissions = permix.template({
   post: {
     create: false,

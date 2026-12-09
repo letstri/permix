@@ -11,7 +11,7 @@ permix.check('workspace.billing.view')
 
 ## Callback (multiple conditions)
 
-The callback receives `c`. Each `c('path')` is evaluated immediately to a boolean:
+Each `c('path')` evaluates immediately to a boolean (not lazy):
 
 ```ts
 permix.check((c) => c('post.read') && c('post.update'))
@@ -21,22 +21,19 @@ permix.check((c) => !c('post.read'))
 
 ## Aggregate tokens
 
-| Token    | Meaning                              |
-| -------- | ------------------------------------ |
-| `'~any'` | At least one rule in scope is truthy |
-| `'~all'` | Every rule in scope is truthy        |
+`'~any'` = at least one rule in scope truthy; `'~all'` = every rule in scope truthy.
 
 ```ts
-permix.check('~any') // any permission in the tree
+permix.check('~any') // whole tree
 permix.check('post.~all') // all post.* rules
-permix.check('workspace.~any') // any rule under workspace
+permix.check('workspace.~any')
 ```
 
-Dynamic function rules are invoked without data when aggregating; entity-only rules may count as `false`.
+Aggregation calls function rules without data; entity-only rules may count as `false`.
 
 ## Entity-aware actions (ReBAC / ABAC)
 
-Attach a `type` to actions that need the resource at check time:
+Give actions a `type` to receive the resource at check time:
 
 ```ts
 interface Post {
@@ -62,31 +59,27 @@ permix.setup({
   },
 })
 
-permix.check('post.update', post) // optional data if not required: true
-permix.check('post.delete', post) // required: true — data required
+permix.check('post.update', post) // data optional
+permix.check('post.delete', post) // required: true → data required
 ```
 
-**ReBAC pattern**: capture the **actor** in closures at `setup` time; pass the **resource** at `check` time. No separate ReBAC API.
+**ReBAC**: capture **actor** in closures at `setup`; pass **resource** at `check`. No separate ReBAC API.
 
 ## Readiness
 
 ```ts
 permix.isReady() // sync
-await permix.isReadyAsync() // wait until setup (or initial rules) completed
+await permix.isReadyAsync() // resolves once setup (or initial rules) done
 ```
 
-Gate UI or early checks when permissions load asynchronously (fetch user, then `setup`).
+Use when permissions load async (fetch user → `setup`).
 
 ## Common mistakes
 
 | Mistake | Fix |
 | --- | --- |
-| Checking before `setup` | Call `setup` after auth; use `isReady` in UI |
+| Checking before `setup` | `setup` after auth; gate UI on `isReady` |
 | Path not in schema | Add action to `createPermix<D>()` generic |
 | Missing check data | Add `type` / `required: true` on action; pass entity to `check` |
-| Trusting client-only checks | Enforce same paths on server (see `references/server.md`) |
+| Trusting client-only checks | Enforce same paths on server (`references/server.md`), same schema + path strings |
 | Expecting lazy `c()` | Combine with `&&` / `\|\|`; each `c()` runs immediately |
-
-## Server vs client
-
-Use the same schema and path strings on server middleware and client hooks so types and behavior stay aligned.

@@ -4,13 +4,13 @@ description: Use Permix as an Effect service with layers and Effect-returning ch
 icon: RiFlowChart
 ---
 
-`permix/effect` exposes your permissions as an Effect service with `Layer` constructors, and every method returns an `Effect`. It exposes the full Permix instance (`setup`, `hydrate`, `isReady`, hooks, `getRules`), so it works on the server, on the client and in long-running programs.
+`permix/effect` exposes permissions as an Effect service with `Layer` constructors; every method returns an `Effect`. It covers the full instance (`setup`, `hydrate`, `isReady`, hooks, `getRules`), so it works on server, client and in long-running programs.
 
-The integration depends only on `effect`, not `@effect/platform`. Import from `permix/effect` for Effect v4 or `permix/effect/v3` for Effect v3; both have the same API.
+Depends only on `effect`, not `@effect/platform`. Import `permix/effect` for Effect v4 or `permix/effect/v3` for v3; same API.
 
 ## Setup
 
-Create the instance and provide rules with `permix.layer(rules)`:
+Provide rules with `permix.layer(rules)`:
 
 ```ts
 import { Effect } from 'effect'
@@ -38,7 +38,7 @@ Effect.runPromise(program.pipe(Effect.provide(PermixLive)))
 
 ## Rules from other services
 
-Use `permix.layerSetup(effect)` when rules depend on another service, such as the current user. Its requirements flow into the layer:
+`permix.layerSetup(effect)` builds rules from other services (e.g. the current user); their requirements flow into the layer:
 
 ```ts
 import { Context, Effect, Layer } from 'effect'
@@ -71,7 +71,7 @@ Effect.runPromise(
 
 ## Per-request instances
 
-Effect v4 memoizes layers by reference: when the same layer value is provided again inside a program that already provides it, the nested `Effect.provide` reuses the outer instance (Effect v3 builds a fresh one). For per-request rules, build a new layer for each request, or wrap a shared one in `Layer.fresh`:
+Effect v4 memoizes layers by reference: providing the same layer value again inside a program that already provides it reuses the outer instance (v3 builds a fresh one). For per-request rules, build a new layer per request or wrap a shared one in `Layer.fresh`:
 
 ```ts
 import { Effect, Layer } from 'effect'
@@ -80,13 +80,13 @@ import { Effect, Layer } from 'effect'
 const handle = (user: User) =>
   program.pipe(Effect.provide(permix.layer(rulesFor(user))))
 
-// Or force a fresh build of a shared layer, such as one from `layerSetup`
+// Or force a fresh build of a shared layer (e.g. from `layerSetup`)
 const handleFresh = program.pipe(Effect.provide(Layer.fresh(PermixLive)))
 ```
 
 ## Check errors
 
-`permix.check()` fails with `PermixNotReadyError` when rules were never set up, or `PermixRuleNotDefinedError` when the path is missing from the rules. Both are bugs rather than denials, so `permix.checkOrDie()` turns them into defects and returns `Effect<boolean, never>`, the same as `check(...).pipe(Effect.orDie)`:
+`permix.check()` fails with `PermixNotReadyError` (rules never set up) or `PermixRuleNotDefinedError` (path missing from rules). Both are bugs, not denials, so `permix.checkOrDie()` turns them into defects: `Effect<boolean, never>`, same as `check(...).pipe(Effect.orDie)`:
 
 ```ts
 const program = Effect.gen(function* () {
@@ -97,7 +97,7 @@ const program = Effect.gen(function* () {
 })
 ```
 
-Permix errors carry a `_tag` (their class name), so handle one of them and keep the other with `Effect.catchTag`:
+Permix errors carry a `_tag` (their class name), so `Effect.catchTag` handles one and keeps the other:
 
 ```ts
 import { Effect } from 'effect'
@@ -110,13 +110,13 @@ const canCreate = permix
 // Effect<boolean, PermixNotReadyError, ...>
 ```
 
-`Effect.catchIf` with `instanceof` (e.g. `error instanceof PermixRuleNotDefinedError` from `permix`) still works if you prefer it.
+`Effect.catchIf` with `instanceof` (e.g. `error instanceof PermixRuleNotDefinedError` from `permix`) also works.
 
-Only these two errors reach the error channel. Anything else thrown during a check, such as an exception from your own rule callback or `check` hook, is a defect (`Effect.die`), not a typed failure. `dehydrate()` fails only with `PermixNotReadyError`; `setup()` and `hydrate()` never fail.
+Only these two reach the error channel. Anything else thrown during a check (e.g. from your rule callback or `check` hook) is a defect (`Effect.die`). `dehydrate()` fails only with `PermixNotReadyError`; `setup()` and `hydrate()` never fail.
 
 ## Runtime updates
 
-Provide `permix.layer()` without rules and configure it later, for example after a role change:
+Provide `permix.layer()` without rules and set them later, e.g. after a role change:
 
 ```ts
 const program = Effect.gen(function* () {
@@ -142,11 +142,11 @@ const program = Effect.gen(function* () {
 Effect.runPromise(program.pipe(Effect.provide(permix.layer())))
 ```
 
-`permix.hydrate(state)` restores dehydrated state but does not mark the instance ready or restore function rules; see the [Hydration guide](/docs/guide/hydration). `permix.template()` works as in [Templates](/docs/guide/template).
+`permix.hydrate(state)` restores dehydrated state but doesn't mark the instance ready or restore function rules; see [Hydration](/docs/guide/hydration). `permix.template()` works as in [Templates](/docs/guide/template).
 
 ## Multiple instances
 
-Instances with different `id` values coexist on the same Effect context. Pass the same literal id as the second type argument so each instance gets its own service type, `PermixService<Definition, Id>`:
+Instances with different `id`s coexist on one Effect context. Pass the same literal id as the second type argument to give each its own service type, `PermixService<Definition, Id>`:
 
 ```ts
 const admin = createPermix<Definition, 'admin'>({ id: 'admin' })
@@ -165,11 +165,11 @@ program.pipe(
 )
 ```
 
-Forgetting `guest.layer(...)` is then a type error, because the program still requires `PermixService<Definition, 'guest'>`. Without a literal id type, every instance of a definition shares `PermixService<Definition, string>`: runtime ids stay unique, but a missing layer is only caught when the program dies with a missing-service error.
+A missing `guest.layer(...)` is then a type error (the program still requires `PermixService<Definition, 'guest'>`). Without a literal id type, all instances of a definition share `PermixService<Definition, string>`: runtime ids stay unique, but a missing layer only surfaces as a missing-service defect at runtime.
 
 ## Effect v3
 
-On Effect v3, import from `permix/effect/v3` and define your own services with `Context.Tag`. Importing the wrong variant throws a `PermixError` from `createPermix()` that points to the right one:
+Import from `permix/effect/v3` and define services with `Context.Tag`. The wrong variant makes `createPermix()` throw a `PermixError` naming the right one:
 
 ```ts
 import { Context } from 'effect'
@@ -185,4 +185,4 @@ To upgrade to v4:
 
 1. Change the import from `permix/effect/v3` to `permix/effect`.
 2. Replace `Context.Tag('Key')<Self, Shape>()` with `Context.Service<Self, Shape>()('Key')` in your services.
-3. If you pass `permix.Tag` to Effect APIs directly, it is now a `Context.Service` key instead of a `Context.Tag`.
+3. `permix.Tag`, if passed to Effect APIs directly, is now a `Context.Service` key, not a `Context.Tag`.

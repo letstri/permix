@@ -20,8 +20,7 @@ interface RequestState<D extends Definition> {
   resolving?: boolean
 }
 
-// The subset of `AsyncLocalStorage` used here. Next.js exposes it as a global
-// in both the Node.js and Edge runtimes.
+// `AsyncLocalStorage` subset; a global in Next.js Node.js and Edge runtimes.
 interface AsyncContext<T> {
   getStore: () => T | undefined
   run: <R>(store: T, callback: () => R) => R
@@ -35,97 +34,64 @@ function createAsyncContext<T>(): AsyncContext<T> | undefined {
 }
 
 interface NextPermixBase<D extends Definition> {
-  /** Create a reusable rule set; see Templates in the docs. */
+  /** Reusable rule set; see Templates in the docs. */
   template: <T = void>(
     rules: Rules<D> | ((param: T) => Rules<D>)
   ) => (param: T) => Rules<D>
-  /** Listen to `setup`, `ready` or `check` on every request's instance. */
+  /** `setup`/`ready`/`check` listener on every request's instance. */
   hook: InstanceFactory<D>['hook']
-  /** Like `hook`, but only for the first request that emits the event. */
+  /** Like `hook`, first emitting request only. */
   hookOnce: InstanceFactory<D>['hookOnce']
   $inferDefinition: D
   $inferPath: RulesPaths<D>
 }
 
 /**
- * The helper returned by `createPermix<D>()`: you call `setup()` yourself and
- * check synchronously. Only works while rendering: in route handlers and
- * server actions every call gets a new instance, so `check()` throws
- * `PermixNotReadyError` even after `setup()`.
+ * `createPermix<D>()`: call `setup()` yourself, check synchronously. Rendering
+ * only: route handlers and server actions get a new instance per call, so
+ * `check()` throws `PermixNotReadyError` even after `setup()`.
  */
 export interface NextPermix<D extends Definition> extends NextPermixBase<D> {
-  /** Set the rules for the current request. */
   setup: (rules: Rules<D>) => void
-  /** Check against the current request's rules. */
   check: PermixCore<D>['check']
-  /** Serialize the current request's rules for `PermixHydrate`. */
+  /** For `PermixHydrate`. */
   dehydrate: () => DehydratedState<D>
-  /** The current request's core instance. */
   get: () => PermixCore<D>
-  /** The current request's rules, or `null` before `setup()`. */
+  /** `null` before `setup()`. */
   getRules: () => Rules<D> | null
 }
 
 /**
- * The helper returned by `createPermix<D>(rules)`: it resolves the rules on
- * first use, so every method is async. Once per request while rendering; once
- * per call in route handlers and server actions.
+ * `createPermix<D>(rules)`: resolves rules on first use, so methods are async.
+ * Once per request while rendering; once per call in route handlers/actions.
  */
 export interface NextAsyncPermix<
   D extends Definition,
 > extends NextPermixBase<D> {
-  /** Check against the current request's rules, resolving them first. */
   check: (...args: CheckArgs<D>) => Promise<boolean>
-  /** Serialize the current request's rules for `PermixHydrate`. */
+  /** For `PermixHydrate`. */
   dehydrate: () => Promise<DehydratedState<D>>
-  /**
-   * The current request's core instance, set up and ready. Use it for several
-   * synchronous checks after a single `await`.
-   */
+  /** Ready core instance: one `await`, then sync checks. */
   get: () => Promise<PermixCore<D>>
-  /** The current request's rules. */
   getRules: () => Promise<Rules<D>>
 }
 
 /**
- * Create a per-request Permix helper for the Next.js App Router.
+ * Per-request Permix for the Next.js App Router, backed by React `cache()`: one
+ * instance per render, isolated across requests; outside a render (route
+ * handlers, server actions) every call gets a new instance.
  *
- * Backed by React's `cache()`, so all server components within the same
- * render share one instance while concurrent requests stay fully isolated.
- * Outside a render (route handlers, server actions) `cache()` does not
- * memoize, so every call gets a new instance.
+ * With `rules`, resolves them on first use (once per request while rendering,
+ * once per call elsewhere, re-firing `setup`/`ready` hooks); methods are async
+ * and reject with `PermixError` if called inside the `rules` callback.
  *
- * Pass a `rules` callback to have the helper resolve the rules itself, the
- * first time any layout, page, route handler or server action uses it: once
- * per request while rendering, once per call elsewhere (which also fires the
- * `setup` and `ready` hooks again). Its methods are then async;
- * calling them inside the `rules` callback itself rejects with a `PermixError`,
- * because they would wait for the rules being resolved.
- *
- * @example
- * ```ts
- * // lib/permix.server.ts
- * import { createPermix } from 'permix/next'
- * import { getSession } from '@/lib/auth'
- *
- * export const permix = createPermix<PermissionsDefinition>(async () => {
- *   const session = await getSession()
- *   return { post: { create: !!session, read: true } }
- * })
- *
- * // app/posts/[id]/page.tsx
- * if (!(await permix.check('post.read', post))) notFound()
- * ```
- *
- * Without `rules`, call `setup()` yourself and check synchronously. This only
- * works while rendering: Next.js renders layouts and pages in parallel, so only
- * check in the component (or below the component) that called `setup()`, and
- * use a rules callback in route handlers and server actions.
+ * Without `rules`, call `setup()` and check synchronously. Rendering only:
+ * layouts and pages render in parallel, so check only in or below the component
+ * that called `setup()`; use a rules callback in route handlers/actions.
  *
  * @link https://permix.letstri.dev/docs/integrations/next
  */
-// The no-argument overload stays last: `ReturnType<typeof createPermix<D>>`
-// reads the last overload, and must keep returning the synchronous helper.
+// No-arg overload last: `ReturnType<typeof createPermix<D>>` reads it and must stay sync.
 export function createPermix<D extends Definition>(
   rules: () => MaybePromise<Rules<D>>
 ): NextAsyncPermix<D>
@@ -135,10 +101,7 @@ export function createPermix<D extends Definition>(
 ): NextPermix<D> | NextAsyncPermix<D> {
   const { create, hook, hookOnce } = createInstanceFactory<D>()
 
-  // Per-request isolation: concurrent requests each get their own state;
-  // multiple callers within one render share it. Outside a render (route
-  // handlers, server actions) `cache()` does not memoize, so each call gets a
-  // fresh state.
+  // Shared within a render, isolated per request; fresh per call outside a render.
   const getState = cache((): RequestState<D> => ({ permix: create() }))
 
   const base: NextPermixBase<D> = {
@@ -167,18 +130,16 @@ export function createPermix<D extends Definition>(
 
   const resolveRules = rules
 
-  // The state being set up, for calls made by user code during the setup (the
-  // rules callback, `setup` and `ready` hooks). Outside a render `getState()`
-  // returns a new state on every call, so without it such a call would start
-  // another setup, which would call the rules and hooks again, forever.
+  // State being set up, for user calls during setup (rules callback, `setup`/
+  // `ready` hooks). Outside a render `getState()` is fresh per call, so without
+  // this those calls would restart setup forever.
   const settingUp = createAsyncContext<RequestState<D>>()
 
   function get(): Promise<PermixCore<D>> {
     const inSetup = settingUp?.getStore()
     const state = inSetup ?? getState()
 
-    // A call from inside the rules callback would wait for the rules it is
-    // part of, so the request would never settle: fail loudly instead.
+    // Inside the rules callback it would wait on itself forever: fail loudly.
     if (inSetup?.resolving) {
       return Promise.reject(
         new PermixError(
@@ -187,8 +148,7 @@ export function createPermix<D extends Definition>(
       )
     }
 
-    // Store the promise before any user code runs, so a re-entrant call in the
-    // same render waits for it instead of starting the setup again.
+    // Set before user code runs so re-entrant calls in the render reuse it.
     state.ready ??= Promise.resolve().then(() => {
       const setup = async () => {
         state.resolving = true

@@ -15,16 +15,13 @@ import type { Definition } from '../core/definitions'
 import type { Rules } from '../core/permix'
 import type { MaybePromise } from '../utils'
 
-/** What an oRPC middleware's `next()` returns. */
+/** Return value of an oRPC middleware's `next()`. */
 export type OrpcMiddlewareResult = MiddlewareResult<
   Record<PropertyKey, unknown>,
   unknown
 >
 
-/**
- * Parameters passed to `onForbidden`. `Context` and `Meta` are the second and
- * third type arguments of {@link createPermix}.
- */
+/** `onForbidden` params. `Context`/`Meta`: {@link createPermix} type args. */
 export interface OrpcForbiddenParams<
   D extends Definition,
   Context extends OrpcContext = Record<string, unknown>,
@@ -36,11 +33,10 @@ export interface OrpcForbiddenParams<
       MiddlewareOptions<Context, unknown, ORPCErrorConstructorMap<any>, Meta>,
       'path' | 'next'
     > {
-  /** The procedure's path, such as `['post', 'create']`. */
+  /** E.g. `['post', 'create']`. */
   procedurePath: readonly string[]
-  /** The procedure's input. */
   input: unknown
-  /** Runs the procedure anyway. Return its result to let the request through. */
+  /** Runs the procedure anyway; return its result to allow the request. */
   next: MiddlewareNextFn<unknown>
 }
 
@@ -50,10 +46,8 @@ export interface PermixOptions<
   Meta extends OrpcMeta = OrpcMeta,
 > {
   /**
-   * Called when `checkMiddleware` denies a request. Throw your own error, or
-   * return the result of `next()` to let the request through. Any other
-   * return value (including `undefined`) throws the default `FORBIDDEN`
-   * error.
+   * Called on denial. Throw your own error or return `next()`'s result to
+   * allow; any other return (incl. `undefined`) throws `FORBIDDEN`.
    */
   onForbidden?: (
     params: OrpcForbiddenParams<D, Context, Meta>
@@ -65,10 +59,9 @@ type OrpcPermixContext<D extends Definition, Key extends string> = {
 }
 
 /**
- * The context `checkMiddleware` requires: the Permix slot plus the `Context`
- * `onForbidden` is typed with. The default `Record<string, unknown>` adds
- * nothing (intersecting it would reject procedures whose context is an
- * interface), so any procedure accepts the default factory's middleware.
+ * Permix slot plus `onForbidden`'s `Context`. The default
+ * `Record<string, unknown>` adds nothing (intersecting it would reject
+ * interface contexts), so the default middleware fits any procedure.
  */
 type OrpcRequiredContext<
   D extends Definition,
@@ -106,8 +99,7 @@ function buildPermix<
         return await opts.next()
       }
 
-      // Only a result produced by `next()` lets the request through; any
-      // other return value falls back to the default FORBIDDEN error.
+      // Only `next()`'s result allows; anything else falls back to FORBIDDEN.
       const notCalled = Symbol('notCalled')
       let nextResult: unknown = notCalled
       const { path: procedurePath, next, ...rest } = opts
@@ -143,10 +135,7 @@ function buildPermix<
   })
 }
 
-/**
- * Return type of {@link createPermix}. `Key` is the context key the instance
- * is stored under (`'permix'` unless set with `.contextKey()`).
- */
+/** {@link createPermix} return type; `Key` = context key (default `'permix'`). */
 export type OrpcPermix<
   D extends Definition,
   Key extends string = 'permix',
@@ -154,10 +143,8 @@ export type OrpcPermix<
   Meta extends OrpcMeta = OrpcMeta,
 > = ReturnType<typeof buildPermix<D, Key, Context, Meta>> & {
   /**
-   * Returns a new, independent factory that stores the instance under
-   * `newKey` (its literal type is inferred). The original factory keeps its
-   * key. Options carry over; hooks registered on the original do not, so call
-   * `.contextKey()` before registering hooks.
+   * New independent factory storing the instance under `newKey` (literal
+   * inferred). Options carry over, hooks don't: call before registering hooks.
    */
   contextKey: <const NewKey extends string>(
     newKey: NewKey
@@ -180,37 +167,9 @@ function createFactory<
 }
 
 /**
- * Create a middleware factory that wires Permix into oRPC procedures.
- *
- * Use `.contextKey('name')` to get a factory with a custom context key (its
- * literal type is inferred automatically). Defaults to `'permix'`. It returns a
- * new factory, so call it before registering hooks.
- *
- * Pass your oRPC context type (and meta type) as the second (and third) type
- * argument to type `context` (and `procedure` meta) in `onForbidden`.
- *
- * @example
- * ```ts
- * import { os } from '@orpc/server'
- * import { createPermix } from 'permix/orpc'
- *
- * const permix = createPermix<{
- *   post: ['create']
- * }>()
- *
- * const orpc = os
- *   .use(({ next }) => {
- *     return next({
- *       context: permix.setupContext({
- *         post: { create: true }
- *       }),
- *     })
- *   })
- *
- * export const createPost = orpc
- *   .use(permix.checkMiddleware('post.create'))
- *   .handler(() => { ... })
- * ```
+ * oRPC middleware factory. Context key defaults to `'permix'` (see
+ * `.contextKey()`). 2nd/3rd type args type `context`/`procedure` meta in
+ * `onForbidden`.
  *
  * @link https://permix.letstri.dev/docs/integrations/orpc
  */

@@ -4,7 +4,7 @@ description: Install Permix, define a schema, and check your first permission
 icon: RiPlayLargeLine
 ---
 
-Install Permix, describe your permissions, and check them. To try it first, open the [Permix sandbox](https://stackblitz.com/edit/permix-sandbox?file=src%2Fmain.ts&terminal=dev).
+Try it first in the [Permix sandbox](https://stackblitz.com/edit/permix-sandbox?file=src%2Fmain.ts&terminal=dev).
 
 ## Installation
 
@@ -24,7 +24,7 @@ permix
 
 ### Create an instance
 
-Pass your permission schema as the generic of `createPermix`. See the [instance guide](/docs/guide/instance) for options.
+Pass the schema as the `createPermix` generic. Options: [instance guide](/docs/guide/instance).
 
 ```ts title="/lib/permix.ts"
 import { createPermix } from 'permix'
@@ -40,7 +40,7 @@ export const permix = createPermix<{
 
 ### Set up rules
 
-Call `setup` wherever you know the current user:
+Call `setup` once the current user is known:
 
 ```ts title="/lib/permix.ts"
 export function setupPermissions() {
@@ -69,7 +69,7 @@ permix.check('post.create') // true
 
 </Steps>
 
-Next, read the core guides:
+Core guides:
 
 - [Instance](/docs/guide/instance): schema, `ValidateDefinition`, `MergePermix`, `$inferPath`
 - [Setup](/docs/guide/setup): rules, `createRules`, type-based callbacks
@@ -79,7 +79,7 @@ Next, read the core guides:
 
 ## Installation via Agents
 
-With Claude Code, Cursor, or another agent that supports skills, add the Permix skills and give it this prompt:
+In Claude Code, Cursor, or any skills-capable agent, add the Permix skills and use this prompt:
 
 ```bash
 npx skills add letstri/permix
@@ -99,11 +99,11 @@ Install and set up a base Permix architecture for this project.
    auth/session/role data wherever it already exists.
 4. Add server-side checks (middleware) on the matching integration and
    client-side checks/guards in the relevant components or routes.
-5. Follow the getting-started, setup, template, and framework integration
-   guides in the Permix skill for conventions and API shape.
+5. Follow the Permix skill's getting-started, setup, template, and
+   integration guides for conventions and API shape.
 ```
 
-More prompts and `AGENTS.md` conventions are in [AI Agents](/docs/agents).
+More prompts and `AGENTS.md` conventions: [AI Agents](/docs/agents).
 
 ## Integrations
 

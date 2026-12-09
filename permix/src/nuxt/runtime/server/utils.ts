@@ -12,34 +12,20 @@ import type {
 import { createHttpError } from './h3'
 
 export interface PermixRequestState {
-  /** The resolver's result. Rejects when `server/permix.ts` throws. */
+  /** Resolver result; rejects if `server/permix.ts` throws. */
   context: () => Promise<unknown>
-  /**
-   * The resolver's result, or `undefined` when it throws. Logs the error once
-   * per request.
-   */
+  /** Resolver result, or `undefined` if it throws (logged once per request). */
   tryContext: () => Promise<{ context: unknown } | undefined>
   /**
-   * A request-scoped instance. Never set up when the resolver or the rules
-   * throw: `isReady()` is `false` and every check returns `false`. Rejects for
-   * an unknown instance name.
+   * Request-scoped instance. If resolver or rules throw: never set up, every
+   * check `false`. Rejects for unknown name.
    */
   get: (name: string) => Promise<Permix<Definition>>
 }
 
 /**
- * Declare how to build the permission context of a request. Default export of
- * `server/permix.ts`. Must return JSON-serializable data: it is sent to the
- * browser, which re-runs the `shared/permix` rules with it.
- *
- * @example
- * ```ts
- * // server/permix.ts
- * export default definePermixContext(async (event) => {
- *   const { user } = await getUserSession(event)
- *   return { userId: user?.id ?? null, role: user?.role ?? 'guest' }
- * })
- * ```
+ * Request context resolver; default export of `server/permix.ts`. Must return
+ * JSON-serializable data: the browser re-runs `shared/permix` rules with it.
  */
 export function definePermixContext(
   resolve: (event: PermixEvent) => PermixContext | Promise<PermixContext>
@@ -56,8 +42,7 @@ export function createPermixRequestState(
 
   const state: PermixRequestState = {
     context() {
-      // `.then` also caches a synchronous throw as a rejection, so the
-      // resolver runs at most once per request.
+      // `.then` caches a sync throw as rejection: resolver runs once per request.
       context ??= Promise.resolve().then(() => resolveContext?.(event))
       return context
     },
@@ -114,12 +99,10 @@ export function createPermixRequestState(
 }
 
 /**
- * Fail closed when there are no rules (the resolver or the rules threw): an
- * instance that is never set up (`isReady()` is `false`) and whose `check`
- * returns `false` instead of throwing `PermixNotReadyError`, so handlers that
- * call `permix.check()` reach their own 403 branch. Without a context there
- * is no rules shape to set up with `false` leaves, and a callback check like
- * `c => !c('post.create')` would allow anyway, so `check` denies outright.
+ * Fail closed (resolver or rules threw): never set up, and `check` returns
+ * `false` instead of throwing `PermixNotReadyError` so handlers reach their own
+ * 403. No context means no rules shape for `false` leaves, and a callback like
+ * `c => !c('post.create')` would allow, so `check` denies outright.
  */
 function createDenyingPermix(): Permix<Definition> {
   return { ...createPermix<Definition>(), check: () => false }
@@ -131,42 +114,29 @@ function requestState(event: PermixEvent): PermixRequestState {
 }
 
 /**
- * The request's permission context, as returned by `server/permix.ts`.
- * Rejects with the resolver's error when it throws (unlike `getPermix` and
- * `requirePermission`, which deny): there is no context to return.
+ * Request context from `server/permix.ts`. Rejects with the resolver's error
+ * (unlike `getPermix`/`requirePermission`, which deny).
  */
 export function getPermixContext(event: PermixEvent): Promise<PermixContext> {
   return requestState(event).context()
 }
 
 /**
- * The request-scoped instance of a `shared/permix` definition. When
- * `server/permix.ts` or the rules throw, the instance is never set up
- * (`isReady()` is `false`) and every `check()` returns `false` instead of
- * throwing (the error is logged once).
+ * Request-scoped instance of a `shared/permix` definition. If
+ * `server/permix.ts` or rules throw: never set up, every `check()` returns
+ * `false` (error logged once).
  */
 export function getPermix<N extends PermixInstanceName = 'default'>(
   event: PermixEvent,
   name?: N
 ): Promise<Permix<PermixDefinitionOf<N>>> {
-  // Through `unknown`: relating two `Permix<…>` types makes TypeScript expand
-  // their `check` argument unions.
+  // Via `unknown`: relating two `Permix<…>` types expands `check` arg unions.
   return requestState(event).get(name ?? 'default') as unknown as Promise<
     Permix<PermixDefinitionOf<N>>
   >
 }
 
-/**
- * Throw a 403 error unless the default instance allows the check. Also 403
- * when `server/permix.ts` or the rules throw (fail closed).
- *
- * @example
- * ```ts
- * export default defineEventHandler(async (event) => {
- *   await requirePermission(event, 'post.create')
- * })
- * ```
- */
+/** Throws 403 unless the default instance allows; also 403 if context or rules throw. */
 export async function requirePermission(
   event: PermixEvent,
   ...args: CheckArgs<PermixDefinitionOf<'default'>>

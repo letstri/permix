@@ -25,7 +25,7 @@ export const permix = createPermix<PermissionsDefinition>({
 
 export const router = t.router
 export const publicProcedure = t.procedure.use(({ next }) => {
-  // Imagine this is a middleware that gets the user from the request
+  // Stand-in for auth middleware
   const user = {
     role: 'admin' as const,
   }
@@ -38,7 +38,7 @@ export const publicProcedure = t.procedure.use(({ next }) => {
 export const appRouter = router({
   userList: publicProcedure
     .use(permix.checkMiddleware('user.read'))
-    // Imagine this is a database query
+    // Stand-in for a DB query
     .query(() => [
       {
         id: '1',
@@ -60,7 +60,7 @@ export const appRouter = router({
       })
     )
     .mutation(() =>
-      // Imagine this is a database mutation
+      // Stand-in for a DB mutation
       ({ id: '1', name: 'John Doe', email: 'john.doe@example.com' })
     ),
 })

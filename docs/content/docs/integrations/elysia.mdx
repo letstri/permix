@@ -4,7 +4,7 @@ description: Check permissions in Elysia routes
 icon: RiLeafLine
 ---
 
-`permix/elysia` sets up a Permix instance for each request and checks permissions in `beforeHandle` hooks.
+`permix/elysia` sets up a per-request instance and checks permissions in `beforeHandle` hooks.
 
 ## Setup
 
@@ -39,11 +39,11 @@ const app = new Elysia()
   })
 ```
 
-`setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work in the setup callback. The callback's `context` is Elysia's `Context` with `params` typed as `Record<string, string | undefined>`, since the hook can run on routes without those params.
+`setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes [`check`](/docs/guide/check)'s arguments; [templates](/docs/guide/template) work in the setup callback. The callback's `context` is Elysia's `Context` with `params` typed `Record<string, string | undefined>`, since the hook may run on routes without those params.
 
 ## Plugins
 
-`onBeforeHandle` is local by default: a hook added inside a plugin only runs for that plugin's routes. To set Permix up in a plugin for the app that uses it, register the hook with `{ as: 'scoped' }` (the parent app) or `{ as: 'global' }` (every app):
+`onBeforeHandle` is local by default: inside a plugin it only runs for that plugin's routes. To cover the app using the plugin, register with `{ as: 'scoped' }` (parent app) or `{ as: 'global' }` (every app):
 
 ```ts
 const permixPlugin = new Elysia({ name: 'permix' }).onBeforeHandle(
@@ -67,7 +67,7 @@ const app = new Elysia()
   })
 ```
 
-Both `setupMiddleware` and `checkMiddleware` fit local, scoped and global `onBeforeHandle` hooks and route `beforeHandle`.
+`setupMiddleware` and `checkMiddleware` both fit local, scoped and global `onBeforeHandle` and route `beforeHandle`.
 
 ## Check in a handler
 
@@ -84,13 +84,13 @@ app.put('/posts/:id', async (context) => {
 })
 ```
 
-`get(context)` returns `null` when `setupMiddleware` has not run; `getOrThrow(context)` throws `PermixNotFoundError` instead. `getRules(context)` returns the request's rules, or `null`.
+`get(context)` returns `null` if `setupMiddleware` hasn't run; `getOrThrow(context)` throws `PermixNotFoundError`. `getRules(context)` returns the request's rules or `null`.
 
-Each request gets its own instance, keyed by the request (not the app-wide `context.store`), under a unique `Symbol('permix')` per factory. `permix.key` returns the key. `.contextKey('name')` returns a new, independent factory that uses a string key instead; the original keeps its own key. Hooks don't carry over, so call `.contextKey()` first and register hooks on the factory it returns.
+Instances are keyed by the request (not the app-wide `context.store`), under a unique `Symbol('permix')` per factory; `permix.key` returns it. `.contextKey('name')` returns a new, independent factory using a string key; the original keeps its key. Hooks don't carry over, so call `.contextKey()` first and register hooks on its result.
 
 ## Forbidden response
 
-A denied `checkMiddleware` responds with `403` and `{ error: 'Forbidden' }`. Pass `onForbidden` to return your own body:
+A denied `checkMiddleware` responds `403` with `{ error: 'Forbidden' }`. `onForbidden` can return your own body:
 
 ```ts
 const permix = createPermix<Definition>({
@@ -101,8 +101,8 @@ const permix = createPermix<Definition>({
 })
 ```
 
-The handler receives `context`, the checked `path` (`null` for callback checks) and its `data`. If it returns `undefined` and does not throw, Permix still sends the default `403`, so a denied request never reaches the route.
+It receives `context`, the checked `path` (`null` for callback checks) and `data`. If it returns `undefined` without throwing, the default `403` is sent; a denied request never reaches the route.
 
 ## Hooks
 
-Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` fires on every check, and `hookOnce` fires for the first request only. See [Events](/docs/guide/events).
+Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` on every check; `hookOnce` fires for the first request only. See [Events](/docs/guide/events).

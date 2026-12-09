@@ -16,8 +16,7 @@ import { usePermix } from './composables'
 import { providePermixContext, usePermixContext } from './context'
 
 /**
- * Provides Permix context to the Vue component tree.
- *
+ * Provides Permix context to the Vue tree.
  * @link https://permix.letstri.dev/docs/integrations/vue
  */
 export const PermixProvider = defineComponent({
@@ -35,12 +34,12 @@ export const PermixProvider = defineComponent({
   },
 })
 
-/** A path `<Check>` accepts: an action path, or a `~any`/`~all` token. */
+/** Action path or `~any`/`~all` token. */
 export type CheckPath<D extends Definition> = RulesPaths<D> | SpecialPath<D>
 
 /**
- * Distributes over `P`, so with the default (every path) each path keeps its
- * own `data` rule: `~any` takes none while a `required: true` action needs it.
+ * Distributes over `P` so each path keeps its own `data` rule: `~any` takes
+ * none, a `required: true` action needs it.
  */
 export type CheckProps<
   D extends Definition,
@@ -68,11 +67,9 @@ export interface PermixComponents<D extends Definition> {
 }
 
 /**
- * Restores dehydrated server permissions for the subtree. In the browser it
- * hydrates the provider's instance until `setup()` runs; after that, `state`
- * changes are ignored and `setup()` owns the rules. During SSR it uses a
+ * Restores dehydrated server permissions for the subtree. Browser: hydrates
+ * the provider's instance until `setup()` runs, then ignores `state`. SSR:
  * render-local instance.
- *
  * @link https://permix.letstri.dev/docs/integrations/vue
  */
 export const PermixHydrate = defineComponent({
@@ -84,8 +81,7 @@ export const PermixHydrate = defineComponent({
     },
   },
   setup(props, { slots }) {
-    // During SSR, hydrate a render-local instance so concurrent requests never
-    // share state through a module-level instance.
+    // SSR: render-local instance so concurrent requests never share state.
     if (typeof window === 'undefined') {
       const local = createPermix<any>()
       local.hydrate(props.state)
@@ -95,25 +91,22 @@ export const PermixHydrate = defineComponent({
 
     const context = usePermixContext()
 
-    // Rules from `setup()` win: once the instance is ready, a new `state`
-    // would only replace its function rules with dehydrated booleans.
+    // `setup()` rules win: re-hydrating would replace function rules with booleans.
     const hydrate = (permix: Permix<any>) => {
       if (!permix.isReady()) {
         permix.hydrate(props.state)
       }
     }
 
-    // Also on a swapped provider instance, even when `state` is unchanged.
+    // Also when the provider instance swaps, even with unchanged `state`.
     hydrate(context.value.permix)
     watch([() => props.state, () => context.value.permix], ([, permix]) => {
       hydrate(permix)
     })
 
-    // The server always renders `state` (it can't know what the browser set
-    // up), so when the instance is already set up, the first render still
-    // uses `state` from a render-local instance to match the server markup,
-    // and the provider's instance stays untouched. Once mounted, the subtree
-    // switches to the provider's instance and its `setup()` rules.
+    // SSR always renders `state`. If already set up, the first render uses a
+    // local `state` instance to match SSR markup (provider untouched), then
+    // switches to the provider on mount.
     if (context.value.permix.isReady()) {
       const local = createPermix<any>()
       local.hydrate(props.state)

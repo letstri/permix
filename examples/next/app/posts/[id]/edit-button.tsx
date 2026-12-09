@@ -5,8 +5,7 @@ import { usePermix } from 'permix/react'
 import type { PermissionsDefinition, Post } from '@/lib/permix'
 
 export function EditButton({ post }: { post: Post }) {
-  // Checks use the client instance from the nearest `PermixProvider`; the
-  // type argument only types the paths.
+  // Uses the nearest `PermixProvider` instance; the type argument only types paths.
   const { check } = usePermix<PermissionsDefinition>()
 
   if (!check('post.update', post)) {

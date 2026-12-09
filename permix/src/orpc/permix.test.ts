@@ -406,7 +406,7 @@ describe(createPermix, () => {
       })
     )
 
-    // Using admin's checkMiddleware after admin's setupContext is fine
+    // Matching setupContext: OK
     withAdmin.use(admin.checkMiddleware('post.create'))
 
     // @ts-expect-error using guest's checkMiddleware without guest's setupContext

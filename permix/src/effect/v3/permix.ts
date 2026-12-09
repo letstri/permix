@@ -19,12 +19,9 @@ import type {
 
 export interface PermixOptions<Id extends string = string> {
   /**
-   * Key of the Effect Context service. Defaults to a unique string so multiple
-   * `createPermix` calls produce isolated instances at runtime.
-   *
-   * Pass the same literal as the second type argument
-   * (`createPermix<Definition, 'admin'>({ id: 'admin' })`) to also brand the
-   * service type, so a missing layer for this instance is a compile error.
+   * Context service key; defaults to a unique string (isolated instances).
+   * Repeat it as the 2nd type arg (`createPermix<D, 'admin'>({ id: 'admin' })`)
+   * to brand the service type, making a missing layer a compile error.
    */
   id?: Id
 }
@@ -32,10 +29,9 @@ export interface PermixOptions<Id extends string = string> {
 declare const PermixServiceTypeId: unique symbol
 
 /**
- * Context identifier (the `R` requirement) of a Permix instance. Branded by
- * definition and instance `id`, so instances created with distinct literal
- * ids require distinct layers at compile time. Instances without a literal id
- * share `PermixService<D, string>`.
+ * Instance's Context identifier (`R`), branded by definition and `id`:
+ * distinct literal ids need distinct layers. No literal id →
+ * `PermixService<D, string>`.
  */
 export interface PermixService<
   D extends Definition,
@@ -47,7 +43,7 @@ export interface PermixService<
   }
 }
 
-/** Errors `check` can fail with; anything else thrown becomes a defect. */
+/** `check` failure types; other throws become defects. */
 export type PermixCheckError = PermixNotReadyError | PermixRuleNotDefinedError
 
 function isCheckError(error: unknown): error is PermixCheckError {
@@ -61,10 +57,7 @@ function isNotReadyError(error: unknown): error is PermixNotReadyError {
   return error instanceof PermixNotReadyError
 }
 
-/**
- * Run a core call: expected Permix errors become typed failures, any other
- * throw (user rule callbacks, hooks) becomes a defect.
- */
+/** Permix errors → typed failures; other throws (callbacks, hooks) → defects. */
 function attempt<A, E>(
   evaluate: () => A,
   isExpected: (error: unknown) => error is E
@@ -90,10 +83,8 @@ function assertEffectMajor() {
 let counter = 0
 
 /**
- * Create an Effect-compatible Permix factory.
- *
- * Returns a Context `Tag`, Layer constructors, and Effect-returning
- * helpers that you can use in any Effect program — server or client.
+ * Effect Permix factory: Context `Tag`, Layer constructors and
+ * Effect-returning helpers for any Effect program (server or client).
  *
  * @link https://permix.letstri.dev/docs/integrations/effect
  */

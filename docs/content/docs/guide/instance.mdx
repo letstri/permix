@@ -4,7 +4,7 @@ description: Create a Permix instance with createPermix
 icon: RiCodeSSlashLine
 ---
 
-`createPermix` creates the instance you set up and check permissions with. Pass your permission definition as the generic type.
+`createPermix` creates the instance. Pass your permission definition as the generic type.
 
 ```ts twoslash title="/lib/permix.ts"
 import { createPermix } from 'permix'
@@ -14,11 +14,11 @@ const permix = createPermix<{
 }>()
 ```
 
-In plain JavaScript, call `createPermix()` without the generic. Everything works, you only lose type checks.
+In plain JavaScript, omit the generic; you lose only type checks.
 
 ## Definition
 
-Each entity maps to a tuple of actions. A string is an action without data. An action spec `{ name, type?, required? }` types the entity data that the rule and `check` receive. With `type`, the data argument of `check` is optional; `required: true` makes it mandatory.
+Each entity maps to a tuple of actions. A string is an action without data. An action spec `{ name, type?, required? }` types the entity data the rule and `check` receive. With `type`, `check`'s data argument is optional; `required: true` makes it mandatory.
 
 ```ts twoslash title="/lib/permix-type.ts"
 import { createPermix } from 'permix'
@@ -67,7 +67,7 @@ permix.check('read') // true
 
 ## Reusing types
 
-Keep the definition in a type alias. `Rules<D>` types a rules object, and `typeof permix.$inferPath` gives the union of permission paths.
+Keep the definition in a type alias. `Rules<D>` types a rules object; `typeof permix.$inferPath` is the union of permission paths.
 
 ```ts twoslash title="/lib/permix-definition.ts"
 import type { Rules } from 'permix'
@@ -89,7 +89,7 @@ type PermissionPath = typeof permix.$inferPath
 //   ^?
 ```
 
-Wrap a definition shared between server and client code in `ValidateDefinition`, as the [TanStack Start](/docs/integrations/tanstack-start) integration and the examples do. It checks the definition where you declare it instead of where it is first passed to `createPermix`, and rejects entity or action names that contain `.` or start with `~`, which would break dot-paths such as `post.~all`:
+Wrap a definition shared by server and client code in `ValidateDefinition`, as the [TanStack Start](/docs/integrations/tanstack-start) integration and the examples do. It validates the definition where declared, not where first passed to `createPermix`, and rejects entity or action names containing `.` or starting with `~`, which would break dot-paths such as `post.~all`:
 
 ```ts title="/lib/permix-definition.ts"
 import type { ValidateDefinition } from 'permix'
@@ -99,7 +99,7 @@ export type PermissionsDefinition = ValidateDefinition<{
 }>
 ```
 
-`MergePermix` combines definitions from several modules. When both declare the same entity, their actions are concatenated; when one side is a branch and the other a list of actions, the branch wins.
+`MergePermix` combines definitions from several modules. Actions of an entity declared on both sides are concatenated; if one side is a branch and the other an action list, the branch wins.
 
 ```ts title="/lib/permix-merged.ts"
 import type { MergePermix } from 'permix'
@@ -114,7 +114,7 @@ const permix = createPermix<MergePermix<AppPermissions, PluginPermissions>>()
 
 ## Initial rules
 
-Pass rules to `createPermix` to skip a separate `setup` call. The instance is ready immediately.
+Pass rules to `createPermix` instead of calling `setup`; the instance is ready immediately.
 
 ```ts twoslash title="/lib/permix-initial.ts"
 import { createPermix } from 'permix'
@@ -130,13 +130,13 @@ permix.isReady() // true
 ```
 
 <Callout type="warn">
-  Keep the generic type when you pass initial rules. Without it, Permix cannot
+  Keep the generic type when passing initial rules; without it, Permix can't
   validate them.
 </Callout>
 
 ## Methods
 
-The instance methods are covered on the next pages.
+Methods are covered on the following pages.
 
 ```ts twoslash title="/lib/permix-methods.ts"
 import { createPermix } from 'permix'

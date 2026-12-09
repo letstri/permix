@@ -8,7 +8,7 @@ Documentation site for Permix, built with [Fumadocs](https://fumadocs.dev) on [T
 pnpm dev
 ```
 
-Open http://localhost:3000 with your browser to see the result.
+Runs at http://localhost:3000.
 
 ## Build
 

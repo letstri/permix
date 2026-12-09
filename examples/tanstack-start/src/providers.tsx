@@ -15,9 +15,8 @@ function ClientRulesSetup({
   session: Session | null
   children: React.ReactNode
 }) {
-  // `hydrate()` only restores booleans — `setup()` brings back the
-  // function-based `post.update` rule and flips `isReady()`. After that,
-  // `PermixHydrate` ignores new state, so this only re-runs on session change.
+  // `hydrate()` restores booleans only; `setup()` restores the `post.update` function rule
+  // and sets `isReady()`. `PermixHydrate` then ignores new state, so this re-runs only on session change.
   useLayoutEffect(() => {
     permix.setup(rulesFor(session))
   }, [permix, session])

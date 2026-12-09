@@ -3,13 +3,10 @@ import { getRouteRules } from '#imports'
 import type { PermixRequestState } from '../server/utils'
 import type { PermixAppState } from './state'
 
-/**
- * The context in the page payload and from the endpoint. `denied` when the
- * server failed to resolve it (`server/permix.ts` threw).
- */
+/** Context from page payload or endpoint; `denied` if `server/permix.ts` threw. */
 export type PermixPayload = { context: unknown } | { denied: true }
 
-/** Unwrap an endpoint response, rejecting a denied one. */
+/** Unwrap an endpoint response; throws if denied. */
 export function readPayload(payload: PermixPayload): unknown {
   if ('denied' in payload && payload.denied) {
     throw new Error(
@@ -31,11 +28,9 @@ function hasSharedRule(rules: Record<string, any> | undefined): boolean {
 }
 
 /**
- * HTML of these routes is reused across users (cache, CDN, static files) or
- * rendered without a request, so it must not contain anyone's permissions.
- *
- * Reads Nitro's resolved rules from the event: the app-side manifest drops
- * `swr` / `cache` (it keeps only `payload: true` for them).
+ * Route HTML reused across users (cache, CDN, static) or rendered without a
+ * request: must hold no permissions. Reads Nitro's rules from the event since
+ * the app manifest drops `swr`/`cache` (keeps only `payload: true`).
  */
 export function isSharedRoute(event: any, path: string): boolean {
   return (
@@ -44,19 +39,13 @@ export function isSharedRoute(event: any, path: string): boolean {
   )
 }
 
-/**
- * `baseURL` + endpoint, absolute from the origin. A relative `baseURL` (`./`)
- * would resolve against the current page.
- */
+/** Origin-absolute `baseURL` + endpoint (relative `./` would resolve against the page). */
 export function resolveEndpointURL(baseURL: string, endpoint: string): string {
   const base = `/${baseURL.replaceAll(/^\.?\/+|\/+$/g, '')}`
   return `${base === '/' ? '' : base}/${endpoint.replace(/^\/+/, '')}`
 }
 
-/**
- * Server render: resolve the request context, unless the HTML is shared
- * between users, then leave permissions to the browser.
- */
+/** SSR: resolve the request context, unless HTML is shared (then browser decides). */
 export async function setupOnServer(
   nuxtApp: any,
   state: PermixAppState,
@@ -68,12 +57,11 @@ export async function setupOnServer(
     return
   }
 
-  // Fail closed instead of failing every page: checks deny, protected pages
-  // get a 403, and the browser retries through the endpoint.
+  // Fail closed, not the whole page: checks deny, protected pages 403, browser retries via endpoint.
   const request = event.context.$permix as PermixRequestState
   const resolved = await request.tryContext()
   if (!resolved) {
-    // Already logged by `tryContext()`.
+    // Logged by `tryContext()`.
     state.fail(new Error('[permix] Resolving the request context failed.'))
     nuxtApp.payload.permix = null
     return
@@ -97,9 +85,7 @@ export async function setupOnServer(
   } satisfies PermixPayload
 }
 
-/**
- * Browser: reuse the server's context, or load it for shared pages and SPAs.
- */
+/** Browser: reuse server context, or load it for shared pages and SPAs. */
 export function setupOnClient(nuxtApp: any, state: PermixAppState): void {
   const payload = nuxtApp.payload.permix as
     | { context: unknown }
@@ -107,7 +93,7 @@ export function setupOnClient(nuxtApp: any, state: PermixAppState): void {
     | undefined
 
   if (payload && nuxtApp.payload.serverRendered) {
-    // Server rendered this page for this user: same context, same markup.
+    // SSR for this user: same context, same markup.
     try {
       state.apply(payload.context)
     } catch (error) {
@@ -121,9 +107,8 @@ export function setupOnClient(nuxtApp: any, state: PermixAppState): void {
     return
   }
 
-  // Shared page or SPA: load the context. Route middleware awaits
-  // `state.resolved`; components only see permissions after hydration so the
-  // first client render matches the permission-less server HTML.
+  // Shared page or SPA: middleware awaits `state.resolved`; components see
+  // permissions only after hydration to match permission-less SSR HTML.
   const loaded = state.refresh().catch((error: unknown) => {
     console.error('[permix] Failed to load the permission context', error)
   })

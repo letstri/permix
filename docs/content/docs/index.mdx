@@ -16,7 +16,7 @@ import {
   RiWaterFlashLine,
 } from '@remixicon/react'
 
-Permix is a type-safe permission library. You describe permissions once as a TypeScript type, and every rule and check is validated against it.
+Permix is a type-safe permission library: define permissions once as a TypeScript type, and every rule and check is validated against it.
 
 ```ts twoslash
 import { createPermix } from 'permix'
@@ -36,19 +36,19 @@ const canReadPost = permix.check('post.read') // true
 
 ## Why Permix
 
-Role checks like `user.role === 'admin'` spread across a codebase, and [CASL](https://casl.js.org) does not offer the type safety modern apps need. Permix grew out of that gap, inspired by a type-first approach shown in a [Web Dev Simplified video](https://www.youtube.com/watch?v=5GG-VUvruzE).
+Role checks like `user.role === 'admin'` spread across a codebase, and [CASL](https://casl.js.org) lacks the type safety modern apps need. Permix fills that gap, inspired by the type-first approach in a [Web Dev Simplified video](https://www.youtube.com/watch?v=5GG-VUvruzE).
 
-- 100% type-safe; you write TypeScript only for the schema
+- Fully type-safe; TypeScript only for the schema
 - One source of truth for your app and the [AI agents](/docs/agents) writing it
 - Fits TypeScript monorepos
 - Zero dependencies
 - Built-in SSR via [dehydrate / hydrate](/docs/guide/hydration)
-- Relationship-based rules with closures, see [ReBAC](/docs/guide/rebac)
+- Relationship-based rules via closures ([ReBAC](/docs/guide/rebac))
 - Integrations for [React](/docs/integrations/react), [Vue](/docs/integrations/vue), [Express](/docs/integrations/express), and more
 
 ## A fuller example
 
-Entity types, role templates, and data-based rules:
+Entity types, role templates, data-based rules:
 
 ```ts twoslash
 import { createPermix } from 'permix'
@@ -130,36 +130,35 @@ permix.check('comment.update', comment)
     title="Instance"
     icon={<RiCodeSSlashLine />}
   >
-    Describe the permission schema and create a Permix instance.
+    Define the schema and create an instance.
   </Card>
   <Card href="/docs/guide/setup" title="Setup" icon={<RiSettings3Line />}>
-    Assign boolean or function rules for the current user.
+    Boolean or function rules for the current user.
   </Card>
   <Card href="/docs/guide/check" title="Check" icon={<RiShieldCheckLine />}>
-    Check permissions with full type inference on paths and data.
+    Typed checks on paths and data.
   </Card>
   <Card href="/docs/guide/template" title="Template" icon={<RiFileCopyLine />}>
-    Reusable role presets that stay in sync with the schema.
+    Reusable role presets typed by the schema.
   </Card>
   <Card
     href="/docs/guide/hydration"
     title="Hydration"
     icon={<RiWaterFlashLine />}
   >
-    Transfer rules from the server to the client for SSR.
+    Pass rules from server to client for SSR.
   </Card>
   <Card href="/docs/guide/ready" title="Ready state" icon={<RiHourglassLine />}>
-    Wait for permissions before rendering with `isReady()`.
+    Wait for rules before rendering with `isReady()`.
   </Card>
   <Card href="/docs/guide/events" title="Events" icon={<RiBroadcastLine />}>
-    React to `setup`, `ready`, and `check` with typed hooks.
+    Typed hooks for `setup`, `ready`, and `check`.
   </Card>
   <Card href="/docs/guide/rebac" title="ReBAC" icon={<RiLinksLine />}>
-    Relationship-based rules with closures and data-based checks.
+    Relationship rules via closures and entity data.
   </Card>
   <Card href="/docs/agents" title="AI Agents" icon={<RiRobot2Line />}>
-    One typed schema your agents can read, and a compiler that catches their
-    mistakes.
+    A typed schema agents can read; the compiler catches their mistakes.
   </Card>
 </Cards>
 

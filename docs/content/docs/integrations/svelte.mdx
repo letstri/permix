@@ -4,11 +4,9 @@ description: Check permissions in Svelte 5 with a provider, a hook and a Check c
 icon: RiSvelteLine
 ---
 
-`permix/svelte` gives you `PermixProvider`, a `usePermix` hook and a `Check` component built on runes. It requires Svelte 5.
+`permix/svelte` provides `PermixProvider`, a `usePermix` hook and a `Check` component, built on runes. Requires Svelte 5.
 
 ## Setup
-
-Wrap your app with `PermixProvider`:
 
 ```svelte title="App.svelte"
 <script lang="ts">
@@ -36,7 +34,7 @@ export function usePermissions() {
 }
 ```
 
-`usePermix` checks against the instance from the nearest `PermixProvider`; the `permix` argument only provides the types. `isReady` is a reactive getter, so read it from the returned object instead of destructuring it:
+`usePermix` checks against the nearest `PermixProvider`'s instance; the `permix` argument only provides types. `isReady` is a reactive getter: read it from the returned object, don't destructure it:
 
 ```svelte title="Page.svelte"
 <script lang="ts">
@@ -55,7 +53,7 @@ export function usePermissions() {
 
 ## Check component
 
-Create a `Check` component with `createComponents`:
+`permix/svelte` exports no standalone `Check`; create one with `createComponents`, which ties it to your definition:
 
 ```ts title="lib/permix.ts"
 import { createComponents } from 'permix/svelte'
@@ -63,7 +61,7 @@ import { createComponents } from 'permix/svelte'
 export const { Check } = createComponents(permix)
 ```
 
-`Check` throws `PermixNotReadyError` until the instance has rules from `setup()` or `hydrate()`, so render it once `isReady` is `true` (or inside `PermixHydrate`). See [Ready State](/docs/guide/ready).
+`Check` throws `PermixNotReadyError` until `setup()` or `hydrate()` provides rules, so render it once `isReady` is `true` or inside `PermixHydrate`. See [Ready State](/docs/guide/ready).
 
 ```svelte title="Page.svelte"
 {#if permissions.isReady}
@@ -78,9 +76,7 @@ export const { Check } = createComponents(permix)
 
 Pass `reverse` to render the default content when the check fails.
 
-`data` follows the action's declaration: required for an action with `required: true`, optional for one with only a `type`, and not allowed for an action without a `type`. svelte-check infers it from `path` in markup.
-
-`permix/svelte` exports no standalone `Check`: create it with `createComponents`, which ties it to your definition.
+`data` follows the action's declaration: required with `required: true`, optional with only a `type`, not allowed without a `type`. svelte-check infers it from `path` in markup.
 
 ## Hydration
 
@@ -111,9 +107,9 @@ Wrap the app with `PermixHydrate` to restore server state, then call `setup()` o
 </PermixProvider>
 ```
 
-`PermixHydrate` only hydrates until `setup()` runs. A new `state` before that hydrates again, but once the instance is ready, rules from `setup()` win and `state` changes are ignored. To change permissions later, such as after sign-in, call `setup()` again with the new rules.
+`PermixHydrate` hydrates only until `setup()` runs; a new `state` before then hydrates again. After that, `setup()` rules win and `state` changes are ignored. To change permissions later (e.g. after sign-in), call `setup()` again.
 
-During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share rules. Read permissions through `usePermix` and `Check` there: a direct `permix.check()` on the module-level instance does not see the hydrated state on the server. See the [Hydration guide](/docs/guide/hydration).
+During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share rules. Read permissions there through `usePermix` and `Check`: `permix.check()` on the module-level instance does not see server-hydrated state. See the [Hydration guide](/docs/guide/hydration).
 
 ## Example
 

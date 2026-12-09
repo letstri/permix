@@ -22,7 +22,7 @@ permix.isReady() // true
 
 ## Waiting for setup
 
-`isReadyAsync()` returns a promise that resolves once the instance is ready, or right away if it already is. Use it where rules load asynchronously, for example in route middleware.
+`isReadyAsync()` resolves once the instance is ready, or immediately if it already is. Use it where rules load asynchronously, e.g. in route middleware.
 
 ```ts
 await permix.isReadyAsync()
@@ -31,7 +31,7 @@ permix.check('post.create')
 
 ## After hydration
 
-`hydrate()` alone does not make the instance ready: `isReady()` stays `false` and `isReadyAsync()` stays pending until `setup()` restores the function rules. Hydrated booleans are checkable in the meantime. See [Hydration](/docs/guide/hydration).
+`hydrate()` alone doesn't make the instance ready: `isReady()` stays `false` and `isReadyAsync()` pending until `setup()` restores function rules. Hydrated booleans are checkable meanwhile. See [Hydration](/docs/guide/hydration).
 
 ```ts
 clientPermix.hydrate(state)
@@ -45,4 +45,4 @@ clientPermix.isReady() // true
 
 ## `ready` event
 
-The [`ready` event](/docs/guide/events) fires once, on the first `setup()` or when initial rules are passed. Register `permix.hook('ready', ...)` before that first `setup()`; a later `setup()` on a ready instance does not fire it again.
+The [`ready` event](/docs/guide/events) fires once, on the first `setup()` or when initial rules are passed. Register `permix.hook('ready', ...)` before that first `setup()`; later calls don't fire it again.

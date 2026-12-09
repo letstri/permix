@@ -1,6 +1,6 @@
 # Permix — frontend (React / Vue / Nuxt / Solid / Svelte)
 
-Pick the package subpath for your framework. Pattern is the same: one shared `permix` instance, call `setup` when the user is known, wrap the tree, check in components.
+Same pattern per framework subpath: one shared `permix` instance, `setup` once user known, wrap tree in provider, check in components.
 
 Docs: https://permix.letstri.dev/docs/integrations/react
 
@@ -16,7 +16,7 @@ import { permix } from './lib/permix'
 export function App() {
   return (
     <PermixProvider permix={permix}>
-      <AppRoutes /> {/* gated on isReady, see below */}
+      <AppRoutes /> {/* gated on isReady, see Hook */}
     </PermixProvider>
   )
 }
@@ -24,23 +24,11 @@ export function App() {
 
 ### Setup after auth
 
-```ts
-// e.g. in the auth effect, once the session has loaded (guests too: all-false rules)
-permix.setup(rulesFor(session))
-```
-
-Until `setup()` (or `PermixHydrate`) runs, every `check` — including `<Check>` — throws `PermixNotReadyError`, so a `<Routes />` that renders before the session loads crashes. Gate the tree on `isReady`:
-
-```tsx
-function AppRoutes() {
-  const { isReady } = usePermissions() // see "Hook" below
-  return isReady ? <Routes /> : <Spinner />
-}
-```
+`setup()` in auth effect once session loaded (guests too: all-false rules). Until `setup()` (or `PermixHydrate`) runs, every `check` — incl. `<Check>` — throws `PermixNotReadyError`; `<Routes />` rendered before session loads crashes → gate on `isReady`.
 
 ### Hook (wrap once)
 
-```ts
+```tsx
 // hooks/use-permissions.ts
 import { usePermix } from 'permix/react'
 
@@ -49,47 +37,46 @@ import { permix } from '../lib/permix'
 export function usePermissions() {
   return usePermix(permix)
 }
-```
 
-```tsx
+// auth effect
+permix.setup(rulesFor(session))
+
+function AppRoutes() {
+  const { isReady } = usePermissions()
+  return isReady ? <Routes /> : <Spinner />
+}
+
 function EditButton({ post }) {
   const { check, isReady } = usePermissions()
-
   if (!isReady) return null
-
   if (!check('post.update', post)) return null
-
   return <button>Edit</button>
 }
 ```
 
-Pass the **same** `permix` instance to `PermixProvider` and `usePermix`. Checks always run against the provider's instance; the `usePermix` argument only provides types.
+Pass the **same** instance to `PermixProvider` and `usePermix`. Checks always use the provider's instance; `usePermix` argument only supplies types.
 
 ### Declarative `Check` component
 
-```ts
+```tsx
 import { createComponents } from 'permix/react'
 
 export const { Check } = createComponents(permix)
-```
 
-```tsx
 <Check path="post.create" otherwise={<span>Denied</span>}>
   <CreateForm />
 </Check>
-```
 
-```tsx
 <Check path="post.update" data={post} reverse>
   Hidden when allowed; shown when denied
 </Check>
 ```
 
-`data` is typed from the action at `path` in every framework's `Check`: required when the action has `required: true`, optional with only a `type`, a type error when the action has no `type`. Like `check`, `<Check>` throws `PermixNotReadyError` before `setup()`/`hydrate()` — it does not render `otherwise` while loading, so gate it on `isReady`.
+`data` typed from the action at `path` (all frameworks' `Check`): required with `required: true`, optional with only `type`, type error without `type`. `<Check>` throws `PermixNotReadyError` before `setup()`/`hydrate()` like `check` — doesn't render `otherwise` while loading → gate on `isReady`.
 
 ### SSR
 
-Use `PermixHydrate` + call `setup` again on the client for function rules — see **SSR and hydration** below.
+`PermixHydrate` + client `setup` again for function rules — see **SSR and hydration**.
 
 ## Vue
 
@@ -109,7 +96,7 @@ import { permix } from './lib/permix'
 </template>
 ```
 
-`usePermix(permix)` from `permix/vue` returns `{ check, isReady }` (same `setup` / `check` flow as React). `isReady` is a `ComputedRef`: `isReady.value` in `<script>`, auto-unwrapped as `isReady` in the template.
+`usePermix(permix)` (`permix/vue`) → `{ check, isReady }`; `setup`/`check` flow as React. `isReady` = `ComputedRef`: `isReady.value` in `<script>`, auto-unwrapped in template. `createComponents(permix)` → typed `Check` (`path`, `data`, `reverse`, default + `otherwise` slots).
 
 ```vue
 <script setup lang="ts">
@@ -129,13 +116,13 @@ const { check, isReady } = usePermix(permix)
 </template>
 ```
 
-`createComponents(permix)` returns a typed `Check` (`path`, `data`, `reverse`, default + `otherwise` slots). For SSR, wrap the app in `<PermixHydrate :state="state">` inside `PermixProvider`, then `setup()` on the client (see **SSR and hydration**).
+SSR: `<PermixHydrate :state="state">` inside `PermixProvider`, then client `setup()` (see **SSR and hydration**).
 
 ## Nuxt
 
 Docs: https://permix.letstri.dev/docs/integrations/nuxt
 
-`permix/nuxt` is a Nuxt module — don't wire `permix/vue` by hand in a Nuxt app. Rules live in `shared/permix.ts` as a function of a JSON-serializable **context**; `server/permix.ts` returns that context per request. The browser re-runs the same rules with the context, so function rules work on the client without a separate client `setup`.
+`permix/nuxt` = Nuxt module; don't hand-wire `permix/vue` in Nuxt. Rules in `shared/permix.ts` = function of JSON-serializable **context**; `server/permix.ts` returns context per request. Browser re-runs same rules with context → function rules work client-side, no separate client `setup`.
 
 ```ts
 // nuxt.config.ts
@@ -164,27 +151,33 @@ export default definePermixContext(async (event) => {
 })
 ```
 
-Auto-imports: `usePermix(name?)` → `{ check, isReady, error, permix }` (`check` returns `false` until ready, never throws; `isReady` = loading finished, even if it failed; `error` = the load `Error` or `null` — set when `server/permix.ts` threw, `/_permix` failed or the rules threw, cleared by a successful refresh), `refreshPermix()` (call after login/logout; re-checks the current page rule; on a load error denies every check, sets `error` and rethrows), `<PermixCheck path :data reverse instance>` (`path`/`instance` typed from `shared/permix`), `definePageMeta({ permix: 'post.create' | { path, instance?, redirect? } })` (denied → 403 error page, also on client navigation); on the server `requirePermission(event, path, data?)` (403), `getPermix(event, name?)`, `getPermixContext(event)`.
+Auto-imports:
 
-Extra instances: one file per instance in `shared/permix/<name>.ts` (`index.ts` = default), all fed the same context. `_`-prefixed, `*.test.*`, `*.spec.*` and `*.d.ts` files are skipped.
+- `usePermix(name?)` → `{ check, isReady, error, permix }`. `check`: `false` until ready, never throws. `isReady`: loading finished, even if failed. `error`: load `Error` or `null` — set when `server/permix.ts` threw, `/_permix` failed or rules threw; cleared by successful refresh.
+- `refreshPermix()`: call after login/logout; re-checks current page rule; on load error denies every check, sets `error`, rethrows.
+- `<PermixCheck path :data reverse instance>` (`path`/`instance` typed from `shared/permix`).
+- `definePageMeta({ permix: 'post.create' | { path, instance?, redirect? } })`: denied → 403 error page, also on client navigation.
+- Server: `requirePermission(event, path, data?)` (403), `getPermix(event, name?)`, `getPermixContext(event)`.
+
+Extra instances: one file each in `shared/permix/<name>.ts` (`index.ts` = default), all get same context. Skipped: `_`-prefixed, `*.test.*`, `*.spec.*`, `*.d.ts`.
 
 Pitfalls:
 
-- `import { definePermix } from 'permix/nuxt'` fails the build — Nuxt forbids importing a module entry from runtime code; use `permix/nuxt/define`.
-- Never put secrets in the context: it is sent to the browser.
-- `prerender` / `swr` / `isr` / `cache` / `ssr: false` pages render without permissions and load them from `/_permix` after hydration — gate their UI on `isReady`.
-- Don't protect pages behind `prerender` / `swr` / `isr` / `cache` rules: their HTML is shared, so the server can't enforce `definePageMeta({ permix })` there. Guard data with `requirePermission` in server routes.
-- Needs a server: with `nuxt generate` / static hosting every check denies.
-- `permix.endpoint` is build-time (the Nitro route is fixed at build); there is no runtime config override.
-- With auto-imports off, import server helpers from `permix/nuxt/server`.
+- `import { definePermix } from 'permix/nuxt'` fails build — Nuxt forbids importing module entry from runtime code; use `permix/nuxt/define`.
+- No secrets in context: sent to browser.
+- `prerender` / `swr` / `isr` / `cache` / `ssr: false` pages render without permissions, load from `/_permix` after hydration → gate UI on `isReady`.
+- Don't protect pages behind `prerender` / `swr` / `isr` / `cache` rules: HTML is shared, server can't enforce `definePageMeta({ permix })`. Guard data with `requirePermission` in server routes.
+- Needs a server: `nuxt generate` / static hosting → every check denies.
+- `permix.endpoint` is build-time (Nitro route fixed at build); no runtime config override.
+- Auto-imports off → import server helpers from `permix/nuxt/server`.
 
 ## Solid
 
 Docs: https://permix.letstri.dev/docs/integrations/solid
 
-Provider, `usePermix`, `createComponents` and `PermixHydrate` from `permix/solid` (Solid 2, needs `@solidjs/web`; `permix/solid/v1` for Solid 1, same API). `isReady` is an accessor: `isReady()`. Like React, `usePermix` / `createComponents` take the instance (or anything with `$inferDefinition`) for types, or the definition as a type argument: `usePermix<Definition>()`.
+Provider, `usePermix`, `createComponents`, `PermixHydrate` from `permix/solid` (Solid 2, needs `@solidjs/web`; `permix/solid/v1` for Solid 1, same API). `isReady` = accessor: `isReady()`. Like React, `usePermix` / `createComponents` take the instance (or anything with `$inferDefinition`) for types, or definition as type arg: `usePermix<Definition>()`.
 
-Don't copy React's early returns (`if (!isReady) return null`): a Solid component body runs once, so the check never re-runs. Keep conditions in JSX:
+No React-style early returns (`if (!isReady) return null`): Solid component body runs once, check never re-runs. Keep conditions in JSX:
 
 ```tsx
 import { Show } from 'solid-js'
@@ -205,7 +198,7 @@ return (
 
 Docs: https://permix.letstri.dev/docs/integrations/svelte
 
-Requires Svelte 5. Provider + hooks from `permix/svelte`; mirror the React steps above.
+Svelte 5 required. Provider + hooks from `permix/svelte`; same steps as React.
 
 ```svelte
 <script lang="ts">
@@ -220,48 +213,43 @@ Requires Svelte 5. Provider + hooks from `permix/svelte`; mirror the React steps
 </PermixProvider>
 ```
 
-`usePermix(permix)` returns `{ check, isReady }` where `isReady` is a reactive getter — access it as `permissions.isReady` (don't destructure). `createComponents(permix)` returns a typed `Check` component that uses `children` / `otherwise` snippets. `permix/svelte` has no standalone `Check` export — always create it with `createComponents`.
+`usePermix(permix)` → `{ check, isReady }`, `isReady` = reactive getter: read `permissions.isReady` (don't destructure). No standalone `Check` export — `createComponents(permix)` → typed `Check` with `children` / `otherwise` snippets.
 
 ## UX guidelines
 
-- Show loading or skeleton while `!isReady` — `check` (and `<Check>`) **throws** `PermixNotReadyError` before `setup()`/`hydrate()` in React, Vue, Solid and Svelte. Gate on `isReady`, or hydrate first. (Only Nuxt's `check`/`<PermixCheck>` return `false` instead.)
-- Hide destructive actions when denied; prefer disabling with tooltip only if you explain why.
+- Loading/skeleton while `!isReady` — `check`/`<Check>` **throw** `PermixNotReadyError` before `setup()`/`hydrate()` in React, Vue, Solid, Svelte. Gate on `isReady` or hydrate first. (Only Nuxt `check`/`<PermixCheck>` return `false`.)
+- Hide destructive actions when denied; disable-with-tooltip only if it explains why.
 - Keep permission strings in sync with server middleware paths.
 
 ## SSR and hydration
 
 Docs: https://permix.letstri.dev/docs/guide/hydration
 
-Send a JSON snapshot of booleans to the browser so the first paint can respect permissions without re-fetching policy on the client.
+Send JSON snapshot of booleans so first paint respects permissions without re-fetching policy on client.
+
+```text
+Server: setup(rules) → dehydrate() → send state
+Client: hydrate(state) → setup(fullRules) → isReady() → check() / usePermix
+```
 
 ### Server
 
 ```ts
 permix.setup(serverRules)
-
 const state = permix.dehydrate()
 // { post: { create: true, read: false } } — functions evaluated once without data
 ```
 
-Pass `state` to the client (embed in HTML, RSC payload, loader data, etc.).
+Pass `state` to client (HTML, RSC payload, loader data, …).
 
 ### Client
 
 ```ts
-permix.hydrate(state)
-// isReady() is still FALSE — hydrate only restores booleans
-```
-
-Function-based rules are **lost** in JSON (dehydration calls functions with no data; missing required data → `false`).
-
-**Always call `setup` again on the client** with full rules (including closures):
-
-```ts
-permix.hydrate(serverState)
+permix.hydrate(state) // isReady() still FALSE — restores booleans only
 permix.setup(clientRulesForUser) // restores functions + sets ready
 ```
 
-Skipping client `setup` after hydrate leaves dynamic/ReBAC checks wrong.
+Function rules **lost** in JSON (dehydrate calls them without data; missing required data → `false`). **Always `setup` again on client** with full rules (incl. closures), else dynamic/ReBAC checks wrong. Static-only (all booleans): still `setup` (same booleans) to mark ready.
 
 ### React
 
@@ -284,11 +272,9 @@ function App({
 }
 ```
 
-The `PermixHydrate` type argument is optional (React and Solid); it checks `state` against the definition.
+`PermixHydrate` type arg optional (React, Solid); checks `state` against definition. Run client `permix.setup(...)` where session is restored (after `PermixHydrate` mounts or in same auth effect).
 
-Run client `permix.setup(...)` where you restore the session (e.g. after `PermixHydrate` mounts or in the same auth effect).
-
-**`setup()` wins over re-hydration.** `PermixHydrate` (React, Vue, Svelte, Solid) only hydrates while the instance is not ready: a new `state` before `setup()` hydrates again, but once `setup()` has run, `state` changes (new loader data, router context, refetch) are ignored, so function rules are never replaced with booleans. To change permissions later, call `setup()` again — key it on the session, not on the state. Run it once the session has loaded, **including for guests** (`rulesFor(null)`): skipping `setup()` on logout leaves the previous user's rules in place, because `PermixHydrate` no longer applies the new `state`:
+**`setup()` wins over re-hydration.** `PermixHydrate` (React, Vue, Svelte, Solid) hydrates only while instance not ready: new `state` before `setup()` re-hydrates; after `setup()`, `state` changes (loader data, router context, refetch) ignored → function rules never replaced by booleans. To change permissions later, call `setup()` again — key on session, not state. Run it once session loaded, **incl. guests** (`rulesFor(null)`): skipping on logout keeps previous user's rules, since `PermixHydrate` no longer applies new `state`:
 
 ```tsx
 useEffect(() => {
@@ -296,38 +282,31 @@ useEffect(() => {
 }, [session, isSessionLoading])
 ```
 
-If the instance is already set up when the page hydrates, `PermixHydrate` still renders the hydration pass from `state` (what the server rendered, so the markup matches), then switches to the `setup()` rules.
-
-A direct `permix.hydrate()` call (e.g. in a TanStack Start root `beforeLoad`) still always replaces the rules, so follow it with `setup()`.
-
-During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share state. On the server, read permissions through `usePermix` / `Check`, not a direct `permix.check()` on the module-level instance.
-
-If the same tree renders on the server, use a per-request instance there — a module-level instance is shared across concurrent requests.
+- Instance already set up at page hydration → `PermixHydrate` still renders hydration pass from `state` (matches server markup), then switches to `setup()` rules.
+- Direct `permix.hydrate()` (e.g. TanStack Start root `beforeLoad`) always replaces rules → follow with `setup()`.
+- During SSR `PermixHydrate` hydrates a render-local instance (concurrent requests never share state). On server read via `usePermix` / `Check`, not `permix.check()` on module-level instance.
+- Same tree rendered on server → per-request instance there; module-level instance is shared across concurrent requests.
 
 ### Next.js / TanStack Start / React Router
 
-Use framework helpers from `permix/next`, `permix/tanstack-start` or `permix/react-router` when available — they wire dehydrate/hydrate into the framework data flow.
+Use helpers from `permix/next`, `permix/tanstack-start`, `permix/react-router` — they wire dehydrate/hydrate into framework data flow. Docs: https://permix.letstri.dev/docs/integrations/next, https://permix.letstri.dev/docs/integrations/tanstack-start, https://permix.letstri.dev/docs/integrations/react-router
 
-In Next.js, `'use client'` providers still render on the server, so don't create the client instance at module level. Create it with `useState(() => createPermix<D>())` inside the provider (one per request during SSR, one per tab in the browser) and pass it to `PermixProvider`. In client components, call `usePermix<PermissionsDefinition>()` / `createComponents<PermissionsDefinition>()` with the definition type from a shared `lib/permix.ts` (types only, no server imports): checks read the instance from the nearest `PermixProvider`, so client code never imports the server helper. Never `setup()` a module-level core instance in client components.
+**Next.js**: `'use client'` providers still render on server → no module-level client instance. Create via `useState(() => createPermix<D>())` in provider (one per request in SSR, one per tab in browser), pass to `PermixProvider`. Client components: `usePermix<PermissionsDefinition>()` / `createComponents<PermissionsDefinition>()` with definition type from shared `lib/permix.ts` (types only, no server imports); checks read instance from nearest `PermixProvider`, so client never imports server helper. Never `setup()` a module-level core instance in client components.
 
-In TanStack Start, `permix.get(context)` only works in server functions and server routes. To check inside `beforeLoad`/`loader`, put a core instance on the **router context** in `getRouter()` (`context: { permix }`), type it with `createRootRouteWithContext`, hydrate it in the root route's `beforeLoad`, then call `context.permix.check(...)` in any child route. Passing only the context type without the runtime value leaves `context.permix` undefined. `beforeLoad` also runs for hover/intent **preloads**: skip the hydrate when `preload` is true (`beforeLoad: async ({ context, preload }) => { if (preload) return … }`), and on the client re-apply `setup()` with the full rules after each hydrate, since hydrating replaces function rules with booleans. Server functions are protected with `checkMiddleware` (see [server.md](server.md)).
+**TanStack Start**: `permix.get(context)` only in server functions/routes. To check in `beforeLoad`/`loader`: core instance on **router context** in `getRouter()` (`context: { permix }`), typed via `createRootRouteWithContext`, hydrated in root `beforeLoad`, then `context.permix.check(...)` in child routes. Context type without runtime value → `context.permix` undefined. `beforeLoad` also runs on hover/intent **preloads**: skip hydrate when `preload` true (`beforeLoad: async ({ context, preload }) => { if (preload) return … }`); on client re-`setup()` full rules after each hydrate (hydrate replaces function rules with booleans). Server functions: `checkMiddleware` ([server.md](server.md)).
 
-In React Router (v8), add `permix.setupMiddleware(...)` to the root route's `middleware` export (its callback gets `{ request, context, params, url, pattern }`), guard routes with `permix.checkMiddleware('post.create')` in their `middleware` export, and use `permix.checkOrThrow({ request, context }, 'post.update', post)` in loaders/actions for data checks. Denials throw `data('Forbidden', { status: 403 })` for the route `ErrorBoundary`; `onForbidden` must throw synchronously (e.g. `throw redirect()`); a named function declaration that conditionally throws is fine, an `async` callback is a type error and a returned promise throws `PermixError`. The root loader returns `permix.dehydrate(context)`; the root component creates the client instance in `useState`, wraps `<Outlet />` in `PermixProvider` + `PermixHydrate`, and calls `setup()` with the full rules. Server middleware only runs on client navigations when a route on the page has a `loader`, so give guarded routes one (`return null`, not `undefined`). Guard missing records with a `404` before `checkOrThrow` in actions too, return only the session fields the rules need from the root loader, and keep `usePermix`/`Check` out of the root `ErrorBoundary` (no `PermixProvider` there). For data/SPA mode, set a client instance on `permix.context` in `createBrowserRouter({ getContext })` and use the same instance in `PermixProvider`. In framework mode with `clientMiddleware`/`clientLoader`, pass `getContext` to `<HydratedRouter>` in `entry.client.tsx` and set `permix.context` to the **same browser instance** that `App` hydrates and `setup()`s, or client middleware checks a different, never-ready instance. Keep one browser singleton (e.g. `lib/permix.client.ts`) and pick it in the root: `useState(() => typeof window === 'undefined' ? createPermix<D>() : browserPermix)` — still one instance per request on the server. Don't store the instance on `request`; use `context`.
+TanStack Start bundle caveat: `setupMiddleware()` callback importing server-only code (auth lib, DB client, `node:` builtins) leaks into client bundle — Start strips only `.server()` bodies visible in app source, not the one inside the library. Use `createMiddleware().server(permix.createSetupHandler(callback))` in `src/start.ts`: same behavior, boundary visible to compiler, callback pruned.
 
-TanStack Start bundle caveat: if the `setupMiddleware()` callback imports server-only code (auth library, DB client, `node:` builtins), those imports leak into the client bundle — Start only strips `.server()` bodies it sees in app source, not the one hidden inside the library. Use `createMiddleware().server(permix.createSetupHandler(callback))` in `src/start.ts` instead; same behavior, but the boundary is visible to the compiler and the callback gets pruned.
+**React Router (v8)**:
 
-Docs:
-
-- https://permix.letstri.dev/docs/integrations/next
-- https://permix.letstri.dev/docs/integrations/tanstack-start
-- https://permix.letstri.dev/docs/integrations/react-router
-
-### Flow diagram
-
-```text
-Server: setup(rules) → dehydrate() → send state
-Client: hydrate(state) → setup(fullRules) → isReady() → check() / usePermix
-```
+- Root route `middleware` export: `permix.setupMiddleware(...)` (callback gets `{ request, context, params, url, pattern }`). Guard routes: `permix.checkMiddleware('post.create')` in their `middleware`. Loaders/actions data checks: `permix.checkOrThrow({ request, context }, 'post.update', post)`.
+- Denials throw `data('Forbidden', { status: 403 })` → route `ErrorBoundary`. `onForbidden` must throw synchronously (e.g. `throw redirect()`); named function declaration conditionally throwing OK; `async` callback = type error; returned promise throws `PermixError`.
+- Root loader returns `permix.dehydrate(context)`; root component creates client instance in `useState`, wraps `<Outlet />` in `PermixProvider` + `PermixHydrate`, calls `setup()` with full rules.
+- Server middleware runs on client navigations only when a route on the page has a `loader` → give guarded routes one (`return null`, not `undefined`).
+- Actions: guard missing records with `404` before `checkOrThrow`. Root loader returns only session fields rules need. Keep `usePermix`/`Check` out of root `ErrorBoundary` (no `PermixProvider` there).
+- Data/SPA mode: client instance on `permix.context` in `createBrowserRouter({ getContext })`, same instance in `PermixProvider`.
+- Framework mode with `clientMiddleware`/`clientLoader`: pass `getContext` to `<HydratedRouter>` in `entry.client.tsx`, set `permix.context` to the **same browser instance** `App` hydrates and `setup()`s, else client middleware checks a different never-ready instance. One browser singleton (e.g. `lib/permix.client.ts`) picked in root: `useState(() => typeof window === 'undefined' ? createPermix<D>() : browserPermix)` — still one per request on server.
+- Don't store instance on `request`; use `context`.
 
 ### Pitfalls
 
@@ -336,11 +315,9 @@ Client: hydrate(state) → setup(fullRules) → isReady() → check() / usePermi
 | UI stuck not ready | `hydrate` without follow-up `setup` |
 | Wrong dynamic checks | Relying on dehydrated booleans only |
 | Mismatch server/client | Different schemas or missing actions in client `setup` |
-| Function rules stop working after navigation/refetch | A direct `permix.hydrate()` (e.g. root `beforeLoad`) replaced them; call `setup()` right after it. (`PermixHydrate` ignores new `state` once `setup()` ran.) |
-| Permissions stale after sign-in/out | `PermixHydrate` ignores new `state` after `setup()`; call `setup()` again with the new session's rules |
+| Function rules stop working after navigation/refetch | Direct `permix.hydrate()` (e.g. root `beforeLoad`) replaced them; `setup()` right after. (`PermixHydrate` ignores new `state` once `setup()` ran.) |
+| Permissions stale after sign-in/out | `PermixHydrate` ignores new `state` after `setup()`; `setup()` again with new session's rules |
 | `PermixNotReadyError` on first render | `<Check>`/`check` rendered before `setup()`/`hydrate()`; gate on `isReady` |
-
-For static-only permissions (all booleans), dehydrate + hydrate + `setup` with the same booleans is enough; still call `setup` to mark ready.
 
 ## Examples in the Permix repo
 

@@ -27,22 +27,16 @@ export interface MiddlewareContext extends SetupContext {
 }
 
 export interface PermixOptions<D extends Definition> {
-  /**
-   * Called when a `checkMiddleware` denies the request. Defaults to a 403 JSON
-   * response of `{ error: 'Forbidden' }`.
-   */
+  /** Called on denial. Default: 403 `{ error: 'Forbidden' }`. */
   onForbidden?: (
     params: CheckContext<D> & MiddlewareContext
   ) => MaybePromise<void>
 }
 
-/**
- * Keeps a rejection from being reported as unhandled before the middleware
- * awaits the promise, which still rethrows it there.
- */
+/** Avoids unhandled-rejection reports before the middleware awaits (rethrows) it. */
 function markHandled(promise: Promise<unknown>): void {
   promise.catch(() => {
-    // Observed where the promise is awaited.
+    // Rethrown where awaited.
   })
 }
 
@@ -55,8 +49,8 @@ function buildPermix<D extends Definition>(
     (req, key) => Reflect.get(req, key)
   )
 
-  // Every failure goes to `next(error)`, like Express. `next()` itself runs
-  // outside the `try` so errors from downstream handlers are not re-forwarded.
+  // Failures go to `next(error)`, like Express. `next()` is outside the `try`
+  // so downstream errors aren't re-forwarded.
   function setupMiddleware(
     callbackOrRules:
       | ((context: SetupContext) => MaybePromise<Rules<D>>)
@@ -87,9 +81,8 @@ function buildPermix<D extends Definition>(
         return
       }
 
-      // `onForbidden` may call `next` itself; errors after that are not ours
-      // to forward, or `next` would run twice. Its continuation is awaited
-      // even when `onForbidden` does not return it.
+      // If `onForbidden` calls `next`, later errors aren't forwarded (else
+      // `next` runs twice). Its continuation is awaited even if not returned.
       const forwarded: Promise<void>[] = []
       const forbiddenNext: NextFunction = (error) => {
         const continuation = (async () => next(error))()
@@ -142,30 +135,8 @@ function buildPermix<D extends Definition>(
 }
 
 /**
- * Create a middleware factory that wires Permix into raw Node.js HTTP servers.
- *
- * `.contextKey('name')` returns a new factory with a custom request key
- * (the default is a unique `Symbol('permix')` per factory).
- *
- * @example
- * ```ts
- * import http from 'node:http'
- * import { createPermix } from 'permix/node'
- *
- * const permix = createPermix<{
- *   post: ['create', 'read']
- * }>()
- *
- * const setupPermix = permix.setupMiddleware(({ req }) => ({
- *   post: { create: true, read: true },
- * }))
- *
- * http.createServer(async (req, res) => {
- *   await setupPermix(req, res, () => {})
- *   permix.getOrThrow(req).check('post.read') // true
- *   res.end('ok')
- * }).listen(3000)
- * ```
+ * Middleware factory for raw Node.js HTTP servers. Request key defaults to a
+ * unique `Symbol('permix')` per factory (see `.contextKey()`).
  *
  * @link https://permix.letstri.dev/docs/integrations/node
  */
@@ -188,10 +159,8 @@ export type NodePermix<D extends Definition> = ReturnType<
   typeof buildPermix<D>
 > & {
   /**
-   * Return a new, independent factory (same options) that stores the
-   * request-scoped instance under `newKey`. This factory keeps its own key.
-   * Hooks are not shared between the two, so call `.contextKey()` first and
-   * register hooks on the factory it returns.
+   * New independent factory (same options) storing the instance under
+   * `newKey`. Hooks aren't shared: register them on the returned factory.
    */
   contextKey: (newKey: string | symbol) => NodePermix<D>
 }

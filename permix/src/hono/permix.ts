@@ -13,17 +13,15 @@ export interface MiddlewareContext<E extends Env = any> {
 
 export interface PermixOptions<D extends Definition, E extends Env = any> {
   /**
-   * Called when a `checkMiddleware` denies the request. Defaults to a 403 JSON
-   * response of `{ error: 'Forbidden' }`, which is also sent when this
-   * returns anything other than a `Response`.
+   * Called on denial. Default (also used if it returns a non-`Response`):
+   * 403 `{ error: 'Forbidden' }`.
    */
   onForbidden?: (
     params: CheckContext<D> & MiddlewareContext<E>
   ) => MaybePromise<Response | undefined | void>
 }
 
-// Hono's TypeScript types for `c.get`/`c.set` only accept strings, but the
-// runtime store handles symbols too — cast here to keep types happy.
+// Hono types `c.get`/`c.set` keys as strings; runtime accepts symbols too.
 function keyToString(key: string | symbol): string {
   return key as string
 }
@@ -37,10 +35,7 @@ function buildPermix<D extends Definition, E extends Env>(
     (c, key) => c.get(keyToString(key))
   )
 
-  /**
-   * Middleware that sets up the request-scoped instance. Pass your app's
-   * `Env` as the type argument (or to `createPermix`) to type `c`.
-   */
+  /** Sets up the request instance; `Env` (here or on `createPermix`) types `c`. */
   function setupMiddleware<ME extends Env = E>(
     callbackOrRules:
       | ((context: MiddlewareContext<ME>) => MaybePromise<Rules<D>>)
@@ -48,17 +43,14 @@ function buildPermix<D extends Definition, E extends Env>(
   ): MiddlewareHandler<ME> {
     return createMiddleware<ME>(async (c, next) => {
       const instance = await adapter.setup(callbackOrRules, { c })
-      // A typed `Env` narrows `c.set` to the app's declared variables.
+      // A typed `Env` restricts `c.set` to declared variables.
       const untyped: Context = c
       untyped.set(keyToString(key), instance)
       await next()
     })
   }
 
-  /**
-   * Middleware that denies the request unless the check passes. A per-call
-   * `Env` must extend the factory's `Env`, which types `onForbidden`.
-   */
+  /** Denies unless the check passes. Per-call `Env` must extend the factory's. */
   function checkMiddleware<ME extends E = E>(
     ...args: CheckArgs<D>
   ): MiddlewareHandler<ME> {
@@ -71,9 +63,8 @@ function buildPermix<D extends Definition, E extends Env>(
           {
             onForbidden: options.onForbidden,
             fallback: ({ c }) => {
-              // Assign rather than only return: once `onForbidden` assigns
-              // `c.res`, the context is finalized and Hono ignores a returned
-              // response.
+              // Assign, not just return: after `onForbidden` sets `c.res`,
+              // Hono ignores returned responses.
               c.res = c.json({ error: 'Forbidden' }, 403)
               return c.res
             },
@@ -96,27 +87,8 @@ function buildPermix<D extends Definition, E extends Env>(
 }
 
 /**
- * Create a middleware factory that wires Permix into Hono routes.
- *
- * `.contextKey('name')` returns a new factory with a custom context key
- * (the default is a unique `Symbol('permix')` per factory).
- *
- * @example
- * ```ts
- * import { Hono } from 'hono'
- * import { createPermix } from 'permix/hono'
- *
- * const permix = createPermix<{
- *   post: ['create', 'read']
- * }>()
- *
- * const app = new Hono()
- * app.use(permix.setupMiddleware(({ c }) => ({
- *   post: { create: true, read: true },
- * })))
- *
- * app.get('/posts', permix.checkMiddleware('post.read'), c => c.json({ ok: true }))
- * ```
+ * Hono middleware factory. Context key defaults to a unique `Symbol('permix')`
+ * per factory (see `.contextKey()`).
  *
  * @link https://permix.letstri.dev/docs/integrations/hono
  */
@@ -136,15 +108,13 @@ function createFactory<D extends Definition, E extends Env>(
   })
 }
 
-/** Return type of {@link createPermix}. */
+/** {@link createPermix} return type. */
 export type HonoPermix<D extends Definition, E extends Env = any> = ReturnType<
   typeof buildPermix<D, E>
 > & {
   /**
-   * Return a new, independent factory (same options) that stores the
-   * request-scoped instance under `newKey`. This factory keeps its own key.
-   * Hooks are not shared between the two, so call `.contextKey()` first and
-   * register hooks on the factory it returns.
+   * New independent factory (same options) storing the instance under
+   * `newKey`. Hooks aren't shared: register them on the returned factory.
    */
   contextKey: (newKey: string | symbol) => HonoPermix<D, E>
 }

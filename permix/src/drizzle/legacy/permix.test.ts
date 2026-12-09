@@ -1,5 +1,5 @@
-// `relations` lives under `drizzle-orm/_relations` in drizzle v1, but it still
-// produces the same "non-Table object" used here purely to verify filtering.
+// In drizzle v1 `relations` is under `drizzle-orm/_relations`; still a
+// non-Table object, used only to test filtering.
 import { relations } from 'drizzle-orm/_relations'
 import { integer, pgTable, serial, text } from 'drizzle-orm/pg-core'
 import { describe, expect, expectTypeOf, it } from 'vitest'

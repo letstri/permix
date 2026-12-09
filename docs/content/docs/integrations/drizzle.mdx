@@ -4,14 +4,14 @@ description: Generate a Permix definition and CRUD rules from your Drizzle schem
 icon: RiDatabase2Line
 ---
 
-`permix/drizzle` turns your Drizzle schema into a type-safe Permix instance with one entity per table. Each entity gets `create`, `read`, `update` and `delete` unless you pass your own actions.
+`permix/drizzle` turns a Drizzle schema into a type-safe Permix instance with one entity per table, each with `create`, `read`, `update` and `delete` unless you pass your own actions.
 
 | Import path | Drizzle version | Detects |
 | --- | --- | --- |
 | `permix/drizzle` | v1 (`>=1.0.0-rc`) | tables and views (and, from `1.0.0-rc.6`, exported subqueries), via Drizzle's `extractTablesFromSchema` |
 | `permix/drizzle/legacy` | v0 (`>=0.30 <1`) | tables only, via `is(value, Table)` |
 
-Both have the same API, so upgrading Drizzle is a one-line import change. Drizzle is an optional peer dependency.
+Same API, so upgrading Drizzle is a one-line import change. Drizzle is an optional peer dependency.
 
 ## Setup
 
@@ -81,18 +81,18 @@ const permix = createPermix({ users, posts, usersRelations })
 permix.check('posts.read')
 ```
 
-The result is a regular Permix instance, so `check`, `setup`, `template`, `dehydrate`, `hydrate`, `hook` and `isReady` work unchanged.
+The result is a regular Permix instance (`check`, `setup`, `template`, `dehydrate`, `hydrate`, `hook`, `isReady`).
 
-Non-entity exports are skipped, including `defineRelations(...)` in v1 and `relations(...)` in v0, so `import * as schema` works as-is. Tables from any dialect (`pg-core`, `mysql-core`, `sqlite-core`) are detected, even mixed in one schema.
+Non-entity exports, including `defineRelations(...)` (v1) and `relations(...)` (v0), are skipped, so `import * as schema` works as-is. Tables from any dialect (`pg-core`, `mysql-core`, `sqlite-core`) are detected, even mixed.
 
 <Callout>
-  Permission keys are the schema export names, not the SQL table names. A
-  `pgTable('app_users', ...)` exported as `users` is checked as `users.read`.
+  Keys are schema export names, not SQL table names: `pgTable('app_users', ...)`
+  exported as `users` is checked as `users.read`.
 </Callout>
 
 ## Custom actions
 
-Pass an `actions` array. The action names stay literal without `as const`:
+Pass `actions`; names stay literal without `as const`:
 
 ```ts
 const permix = createPermix(schema, {
@@ -107,11 +107,11 @@ permix.setup({
 permix.check('posts.edit') // true
 ```
 
-An empty or non-array `actions` throws `PermixInvalidActionsError`, exported from both `permix/drizzle` and `permix/drizzle/legacy`.
+Empty or non-array `actions` throws `PermixInvalidActionsError` (exported from `permix/drizzle` and `permix/drizzle/legacy`).
 
 ## With a server integration
 
-`createPermix(schema)` returns a single core instance. To get one instance per request from a [server integration](/docs/integrations/express), pass the schema's definition type to that integration's `createPermix` instead:
+`createPermix(schema)` returns one core instance. For per-request instances from a [server integration](/docs/integrations/express), pass the schema's definition type to that integration's `createPermix`:
 
 ```ts
 import type { DrizzleDefinition } from 'permix/drizzle'
@@ -133,11 +133,11 @@ app.use(
 )
 ```
 
-`DrizzleDefinition<typeof schema, Actions>` takes your custom actions as the second type argument, for example `DrizzleDefinition<typeof schema, ['view', 'edit']>`. Import it from `permix/drizzle/legacy` for Drizzle v0.
+Custom actions go in the second type argument: `DrizzleDefinition<typeof schema, ['view', 'edit']>`. For Drizzle v0, import it from `permix/drizzle/legacy`.
 
 ## Tables and actions at runtime
 
-The instance lists the detected tables and actions, which helps when you build UIs or seed rules:
+Detected tables and actions, e.g. for building UIs or seeding rules:
 
 ```ts
 permix.tables // ['users', 'posts']

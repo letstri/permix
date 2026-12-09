@@ -23,14 +23,13 @@ import { createPermix } from '../../core'
 import type { PermixContext, PermixTypeSource } from './hooks'
 import { Context, usePermix, usePermixContext } from './hooks'
 
-// No JSX here: the published build has no Solid compiler pass, and
-// `solid-js/jsx-runtime` exports neither `jsx` nor `Fragment` at runtime.
+// No JSX: no Solid compiler pass in the build, and `solid-js/jsx-runtime`
+// exports neither `jsx` nor `Fragment` at runtime.
 
 function createPermixContext<D extends Definition>(
   permix: Permix<D>
 ): PermixContext<D> {
-  // `renderToString` is a single pass that never runs `onCleanup`, so a
-  // subscription on the server would leak one listener per request.
+  // `renderToString` never runs `onCleanup`: subscribing would leak a listener per request.
   if (isServer) {
     return {
       permix,
@@ -75,8 +74,7 @@ function provide(
 }
 
 /**
- * Provides Permix context to the Solid component tree.
- *
+ * Provides Permix context to the Solid tree.
  * @link https://permix.letstri.dev/docs/integrations/solid
  */
 export function PermixProvider<D extends Definition>(props: {
@@ -87,14 +85,10 @@ export function PermixProvider<D extends Definition>(props: {
 }
 
 /**
- * Restores dehydrated server permissions for the subtree. In the browser it
- * hydrates the provider's instance until `setup()` runs; after that, `state`
- * changes are ignored and `setup()` owns the rules. During SSR it uses a
- * render-local instance, so concurrent requests never share state through a
- * module-level instance.
- *
- * Pass the definition to type `state`: `<PermixHydrate<Definition> state={...}>`.
- *
+ * Restores dehydrated server permissions for the subtree. Browser: hydrates
+ * the provider's instance until `setup()` runs, then ignores `state`. SSR:
+ * render-local instance, so concurrent requests never share state. Type
+ * `state` via `<PermixHydrate<Definition> state={...}>`.
  * @link https://permix.letstri.dev/docs/integrations/solid
  */
 export function PermixHydrate<D extends Definition = any>(props: {
@@ -110,25 +104,21 @@ export function PermixHydrate<D extends Definition = any>(props: {
     return provide(createPermixContext(local), props)
   }
 
-  // Track only `state`: `hydrate()` runs user hooks, and re-hydrating when a
-  // signal they read changes would wipe rules set by `setup()`.
+  // Track only `state`: `hydrate()` runs user hooks; re-running on their signals would wipe `setup()` rules.
   createRenderEffect(() => {
     const state = props.state
     untrack(() => {
-      // Rules from `setup()` win: once the instance is ready, a new `state`
-      // would only replace its function rules with dehydrated booleans.
+      // `setup()` rules win: re-hydrating would replace function rules with booleans.
       if (!context.permix.isReady()) {
         context.permix.hydrate(state)
       }
     })
   })
 
-  // The server always renders `state` (it can't know what the browser set
-  // up), so when the instance is already set up, the first render still uses
-  // `state` from a render-local instance to match the server markup, and the
-  // provider's instance stays untouched. Once mounted, the subtree switches to
-  // the provider's instance and its `setup()` rules. Solid 1 has no public
-  // hydration flag, so client-only renders take this branch too.
+  // SSR always renders `state`. If already set up, the first render uses a
+  // render-local `state` instance to match SSR markup (provider untouched),
+  // then switches to the provider on mount. Solid 1 has no public hydration
+  // flag, so client-only renders take this branch too.
   if (context.permix.isReady()) {
     const local = createPermix<D>()
     local.hydrate(untrack(() => props.state))
@@ -142,12 +132,11 @@ export function PermixHydrate<D extends Definition = any>(props: {
     )
   }
 
-  // Re-provide the same context so the component tree (and with it Solid's
-  // hydration keys) matches the server render, which adds a provider here.
+  // Re-provide so the tree (and hydration keys) matches SSR's extra provider.
   return provide(context, props)
 }
 
-/** `live` once `useLive()` is `true`, `initial` before. */
+/** `live` once `useLive()`, else `initial`. */
 function switchContext(
   useLive: () => boolean,
   live: PermixContext<any>,
@@ -177,8 +166,7 @@ export interface PermixComponents<D extends Definition> {
   Check: <P extends RulesPaths<D>>(props: CheckProps<D, P>) => JSX.Element
 }
 
-// `D` defaults to `never`, like `usePermix`, so a missing type argument is an
-// error instead of an untyped `<Check>`.
+// `D` defaults to `never` (like `usePermix`): missing type arg errors instead of an untyped `<Check>`.
 export function createComponents<D extends Definition = never>(
   permix?: PermixTypeSource<D>
 ): PermixComponents<D> {
@@ -192,7 +180,7 @@ export function createComponents<D extends Definition = never>(
     )
     const allowed = createMemo(() => hasPermission() !== Boolean(props.reverse))
 
-    // Solid inserts a returned accessor reactively, like a JSX expression.
+    // Solid inserts a returned accessor reactively.
     return createMemo(() =>
       allowed() ? props.children : (props.otherwise ?? null)
     ) as unknown as JSX.Element

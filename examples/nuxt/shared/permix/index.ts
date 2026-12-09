@@ -26,8 +26,7 @@ export default definePermix<
   post: {
     create: role !== 'guest',
     read: true,
-    // Function rules run on the client too: the browser gets the context,
-    // not dehydrated booleans.
+    // Function rules also run on the client (it gets the context, not booleans).
     update: (post) => role === 'admin' || post?.authorId === userId,
     delete: role === 'admin',
   },

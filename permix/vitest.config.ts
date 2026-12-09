@@ -11,8 +11,7 @@ const svelteSsrTests = ['src/svelte/*.ssr.test.ts']
 const solidV1Tests = ['src/solid/v1/*.test.tsx']
 const solidSsrTests = ['src/solid/*.ssr.test.ts', 'src/solid/v1/*.ssr.test.ts']
 
-// Solid 1 tests run against the `solid-js-v1` alias. Redirect bare `solid-js`
-// imports (from `solid-testing-library-v1`) to it as well.
+// Solid 1 tests: point bare `solid-js` (from `solid-testing-library-v1`) at `solid-js-v1` too.
 const solidV1Alias: Plugin = {
   name: 'permix:solid-v1-alias',
   enforce: 'pre',
@@ -74,8 +73,7 @@ export default defineConfig({
         },
       },
       {
-        // No Solid compiler: the adapter must work as published, on the
-        // server builds of `solid-js` and `@solidjs/web`.
+        // No Solid compiler: test the published adapter on server builds of `solid-js`, `@solidjs/web`.
         extends: false,
         test: {
           name: 'solid-ssr',
@@ -84,7 +82,7 @@ export default defineConfig({
         },
       },
       {
-        // `svelteTesting` forces browser builds of Svelte; SSR needs the server ones.
+        // `svelteTesting` forces Svelte browser builds; SSR needs server ones.
         extends: false,
         plugins: [svelte()],
         test: {

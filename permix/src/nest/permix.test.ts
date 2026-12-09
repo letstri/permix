@@ -429,8 +429,7 @@ describe('permix/nest', () => {
       expect(guestResponse.status).toBe(403)
       expect(guestResponse.body).toStrictEqual({ error: 'Forbidden' })
 
-      // Read both attachments once every guard has run, so a key collision
-      // cannot hide behind a guard that checked before the other attached.
+      // Read both after all guards ran, so guard order can't hide a collision.
       const probeResponse = await request(nestApp.getHttpServer()).get('/probe')
       expect(probeResponse.status).toBe(200)
       expect(probeResponse.body).toStrictEqual({
@@ -733,7 +732,7 @@ describe('permix/nest', () => {
       expect(checks).toHaveBeenCalledWith({ path: 'post.create' })
 
       checks.mockClear()
-      // A subclass without its own Check inherits the base controller's.
+      // Subclass without its own Check inherits the base's.
       const items = await request(server).get('/items')
       expect(items.status).toBe(403)
       expect(checks).toHaveBeenCalledOnce()

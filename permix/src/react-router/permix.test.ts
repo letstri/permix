@@ -54,7 +54,7 @@ function args(user: string | null = 'alice', url = 'http://test/') {
   }
 }
 
-/** Status of a thrown `data()` (before React Router turns it into a response). */
+/** Status of a thrown `data()` (before it becomes a response). */
 function statusOf(error: unknown) {
   return (error as { init?: ResponseInit }).init?.status
 }
@@ -635,8 +635,7 @@ describe('react-router createPermix', () => {
       expectTypeOf<
         ReturnType<typeof usePermix<typeof permix.$inferDefinition>>['check']
       >().toEqualTypeOf<Permix<Definition>['check']>()
-      // `usePermix(permix)` infers the definition from the helper. Type-only:
-      // the function is never called, so the hook never runs.
+      // Infers the definition from the helper. Type-only: never called.
       const useInferred = () => usePermix(permix)
       expectTypeOf<ReturnType<typeof useInferred>['check']>().toEqualTypeOf<
         Permix<Definition>['check']

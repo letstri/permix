@@ -6,8 +6,8 @@ import { createComponents, PermixHydrate, PermixProvider, usePermix } from '.'
 import type { DehydratedState, ValidateDefinition } from '../../core'
 import { createPermix } from '../../core'
 
-// Runs in Node without the Solid compiler, like a consumer importing the
-// published build. Catches adapter code that only works after a JSX transform.
+// Node without the Solid compiler, like a consumer of the published build:
+// catches code that only works after a JSX transform.
 
 type Definition = ValidateDefinition<{ post: ['create', 'read'] }>
 
@@ -66,7 +66,7 @@ describe('permix solid v1 ssr', () => {
   })
 
   it('renders `state` even when the provider instance is set up', () => {
-    // The browser's hydration pass renders `state` too, then `setup()` rules.
+    // Browser hydration renders `state` too, then `setup()` rules.
     const permix = createPermix<Definition>({
       post: { create: false, read: true },
     })

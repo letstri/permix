@@ -4,7 +4,7 @@ description: Define the rules of a Permix instance
 icon: RiSettings3Line
 ---
 
-`setup` sets a rule for every action in the definition. Call it again at any time; it replaces the previous rules.
+`setup` takes a rule for every action in the definition; TypeScript enforces this. Calling it again replaces the previous rules.
 
 ```ts
 const permix = createPermix<{
@@ -18,11 +18,11 @@ permix.setup({
 })
 ```
 
-TypeScript requires a rule for every action in the definition. To pass rules at creation time, see [initial rules](/docs/guide/instance#initial-rules). For enum-based permissions, see the [enum-based example](https://github.com/letstri/permix/tree/main/examples/enum-based).
+To pass rules at creation time, see [initial rules](/docs/guide/instance#initial-rules). For enum-based permissions, see the [enum-based example](https://github.com/letstri/permix/tree/main/examples/enum-based).
 
 ## Type-based
 
-A rule can be a function instead of a boolean. Actions with a `type` get the entity data; actions without one take no data, so their rule is a boolean or `() => boolean`.
+A rule can be a function instead of a boolean. Actions with a `type` receive entity data; actions without one take none, so their rule is a boolean or `() => boolean`.
 
 ```ts twoslash
 import { createPermix } from 'permix'
@@ -51,11 +51,11 @@ permix.setup({
 })
 ```
 
-With `required: true` the data is always passed. Without it, `check` may omit the data, so guard with `?.`. See [Instance](/docs/guide/instance) for the definition options.
+With `required: true` the data is always passed; otherwise `check` may omit it, so guard with `?.`. See [Instance](/docs/guide/instance) for definition options.
 
 ## Loading rules
 
-Call `setup` once the rules are known, for example after fetching them. For role-based rule sets, use [templates](/docs/guide/template).
+Call `setup` once rules are known, e.g. after fetching them. For role-based rule sets, use [templates](/docs/guide/template).
 
 ```ts
 async function loadPermissions() {

@@ -25,7 +25,7 @@ watch(user, (user) => {
     My user is
     {{ user?.id ?? '...' }}
     <hr />
-    <!-- `check()` and `<Check>` throw until `setup()` runs, so wait for `isReady` -->
+    <!-- `check()`/`<Check>` throw until `setup()`: wait for `isReady` -->
     <template v-if="isReady">
       <div v-for="post in posts" :key="post.id">
         <h2>Post {{ post.id }}</h2>

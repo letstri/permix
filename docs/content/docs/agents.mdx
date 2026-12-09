@@ -4,11 +4,11 @@ description: One typed schema your agents can read, and a compiler that stops th
 icon: RiRobot2Line
 ---
 
-Scattered checks like `user.role === 'admin'` force an agent to guess your roles. Permix gives it one typed schema: every entity and action in one file, every `check()`, `setup()` and `template()` type-checked against it, and the same `check()` API on every client and server integration.
+Scattered `user.role === 'admin'` checks make agents guess your roles. Permix gives them one typed schema: every entity and action in one file, every `check()`, `setup()` and `template()` type-checked against it, and the same `check()` API across all client and server integrations.
 
 ## The schema is the map
 
-Point your agent at the schema file; it lists everything that can be checked:
+Point your agent at the schema file; it lists everything checkable:
 
 ```ts title="/lib/permix.ts"
 import { createPermix } from 'permix'
@@ -29,7 +29,7 @@ export type PermissionPath = typeof permix.$inferPath
 // 'post.create' | 'post.read' | 'post.update' | ... | 'comment.update'
 ```
 
-Roles are [templates](/docs/guide/template) built from the same schema, and relationship rules are [closures](/docs/guide/rebac) next to the action they guard.
+Roles are [templates](/docs/guide/template) built from the same schema; relationship rules are [closures](/docs/guide/rebac) beside the action they guard.
 
 ## Guardrails for generated code
 
@@ -46,7 +46,7 @@ const permix = createPermix<{
 permix.check('post.archive')
 ```
 
-When an agent adds an action to the schema, every `setup()` and `template()` that doesn't handle it stops compiling, so each role must decide on it:
+Add an action to the schema and every `setup()` and `template()` missing it stops compiling, forcing a decision per role:
 
 ```ts twoslash
 import { createPermix } from 'permix'
@@ -65,8 +65,8 @@ const editor = permix.template({
 ```
 
 <Callout>
-  Ask your agent to run `tsc --noEmit` (or your `check-types` script) after
-  touching permissions. The type errors are the checklist.
+  Have your agent run `tsc --noEmit` (or your `check-types` script) after
+  permission changes. The type errors are the checklist.
 </Callout>
 
 ## Teach your agent Permix
@@ -79,46 +79,46 @@ Permix ships versioned [agent skills](https://github.com/letstri/permix/tree/mai
 npx skills add letstri/permix
 ```
 
-Or copy them from the installed package so they match your Permix version:
+Or copy them from the installed package to match your Permix version:
 
 ```bash
 cp -r node_modules/permix/skills/permix .agents/skills/
 cp -r node_modules/permix/skills/permix-getting-started .agents/skills/
 ```
 
-| Skill | When the agent uses it |
+| Skill | Used for |
 | --- | --- |
 | `permix-getting-started` | New project: schema, first `setup()`, roles and templates |
 | `permix` | Everything after setup: `check()`, ReBAC, frontend bindings, SSR, server middleware |
 
 ### Docs for LLMs
 
-| Resource | What it contains |
+| Resource | Contents |
 | --- | --- |
-| [`/llms.txt`](/llms.txt) | Index of every docs page with a short description |
-| [`/llms-full.txt`](/llms-full.txt) | The full documentation in one file |
+| [`/llms.txt`](/llms.txt) | Every docs page with a short description |
+| [`/llms-full.txt`](/llms-full.txt) | Full docs in one file |
 | `/docs/<page>.md` | One page as Markdown: append `.md` to any docs URL, e.g. [`/docs/guide/check.md`](/docs/guide/check.md) |
 
 Each page also has a **Copy Markdown** button and an **Open** menu that sends it to ChatGPT, Claude, or Cursor.
 
 ## Tell your agent where permissions live
 
-Skills teach how Permix works; your project instructions say where your permissions are. Add a section like this to `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules` and adjust the paths:
+Skills teach Permix; project instructions say where your permissions live. Add this to `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules`, adjusting paths:
 
 ```md title="AGENTS.md"
 ## Permissions
 
-- All permissions are defined with Permix in `src/lib/permix.ts`. Read the `createPermix<...>` schema there before adding or checking permissions.
+- Permissions are defined with Permix in `src/lib/permix.ts`. Read its `createPermix<...>` schema before adding or checking any.
 - Never check roles directly (`user.role === 'admin'`). Use `permix.check()` on the server and the framework hook (`usePermix`) on the client.
 - Roles are `permix.template()` presets in `src/lib/roles.ts`.
-- New action → add it to the schema first, then fix every type error in `setup()` and templates. Do not use `as any` to silence permission types.
+- New action → add it to the schema first, then fix every type error in `setup()` and templates. Never silence permission types with `as any`.
 - Protect both layers: server middleware for the endpoint, client check for the UI.
 - Run `pnpm check-types` after any permission change.
 ```
 
 ## Prompts
 
-For setting up Permix in an existing project, see [Installation via Agents](/docs/quick-start#installation-via-agents).
+To set up Permix in an existing project, see [Installation via Agents](/docs/quick-start#installation-via-agents).
 
 **Add a new permission:**
 
@@ -147,7 +147,7 @@ Audit this codebase for authorization gaps using our Permix schema.
 
 ## Permissions for in-app agents
 
-When an assistant in your app acts for a user, expose only the tools that user may run, and check again before executing:
+When an in-app assistant acts for a user, expose only tools that user may run, and re-check before executing:
 
 ```ts title="/lib/agent-tools.ts"
 import { permix } from './permix'

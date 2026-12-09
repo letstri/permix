@@ -4,9 +4,8 @@ import { fileURLToPath } from 'node:url'
 
 export interface ModuleOptions {
   /**
-   * Route that returns the request context for pages whose HTML is shared
-   * between users (`prerender`, `swr`, `isr`, `cache`, `ssr: false`).
-   *
+   * Route serving the request context to pages with shared HTML (`prerender`,
+   * `swr`, `isr`, `cache`, `ssr: false`).
    * @default '/_permix'
    */
   endpoint?: string
@@ -20,8 +19,7 @@ interface LayerLike {
   }
 }
 
-/** The subset of the Nuxt instance the module touches. Kept structural so the
- * package needs no `@nuxt/kit` / `@nuxt/schema` dependency. */
+/** Structural Nuxt subset: avoids a `@nuxt/kit`/`@nuxt/schema` dependency. */
 interface NuxtLike {
   _version?: string
   options: {
@@ -44,10 +42,7 @@ const EXTENSIONS = ['.ts', '.mts', '.js', '.mjs']
 
 const MIN_NUXT = [3, 16] as const
 
-/**
- * Files in `shared/permix/` that are not instances: declarations, tests, and
- * `_`-prefixed helpers.
- */
+/** Excludes `shared/permix/` declarations, tests and `_`-prefixed helpers. */
 export function isInstanceFile(file: string): boolean {
   const ext = path.extname(file)
   return (
@@ -58,7 +53,7 @@ export function isInstanceFile(file: string): boolean {
   )
 }
 
-/** `3.16.0`, `4.0.0-alpha.1`, `3.16.0-29123.abc` → whether it is at least the minimum. */
+/** `3.16.0`, `4.0.0-alpha.1`, `3.16.0-29123.abc` → at least `MIN_NUXT`? */
 export function isSupportedNuxt(version: string): boolean {
   const [major = 0, minor = 0] = version
     .replace(/^v/, '')
@@ -80,8 +75,7 @@ export function normalizeEndpoint(endpoint: string): string {
 }
 
 /**
- * Nuxt module. Register with `modules: ['permix/nuxt']`.
- *
+ * Nuxt module: `modules: ['permix/nuxt']`.
  * @link https://permix.letstri.dev/docs/integrations/nuxt
  */
 export default function permixModule(
@@ -90,8 +84,7 @@ export default function permixModule(
 ) {
   const { basename, dirname, extname, join, relative, resolve } = path
 
-  // `defineNuxtModule` would check `compatibility`; this module is a plain
-  // function to avoid depending on `@nuxt/kit`.
+  // Plain function (no `@nuxt/kit`), so check compatibility manually.
   if (nuxt._version && !isSupportedNuxt(nuxt._version)) {
     throw new Error(
       `[permix] permix/nuxt requires Nuxt >=${MIN_NUXT.join('.')}.0, found ${nuxt._version}.`
@@ -100,7 +93,7 @@ export default function permixModule(
   const options = {
     ...nuxt.options.permix,
     ...inlineOptions,
-    // An explicit `endpoint: undefined` must not override the default.
+    // Explicit `endpoint: undefined` keeps the default.
     endpoint:
       inlineOptions?.endpoint ?? nuxt.options.permix?.endpoint ?? '/_permix',
   }
@@ -112,8 +105,7 @@ export default function permixModule(
   const findFile = (base: string) =>
     EXTENSIONS.map((ext) => base + ext).find((file) => existsSync(file))
 
-  // The project comes first in `_layers`, so its files win over extended
-  // layers' files of the same name.
+  // Project is first in `_layers`, so its files win over extended layers'.
   const layers: LayerLike['config'][] = nuxt.options._layers?.map(
     (layer) => layer.config
   ) ?? [{ rootDir: nuxt.options.rootDir, dir: nuxt.options.dir }]
@@ -182,9 +174,8 @@ export default function permixModule(
     )
   }
 
-  // `#permix/config`: build-time options for the app. Not runtime config: the
-  // Nitro route is fixed at build time, so a runtime override
-  // (`NUXT_PUBLIC_…`) would point the browser at a route that doesn't exist.
+  // `#permix/config`: build-time, not runtime config. The Nitro route is fixed
+  // at build, so a `NUXT_PUBLIC_…` override would point at a missing route.
   const configFile = join(nuxt.options.buildDir, 'permix/config.mjs')
   nuxt.options.build.templates.push({
     filename: 'permix/config.mjs',
@@ -194,8 +185,7 @@ export default function permixModule(
   })
   nuxt.options.alias['#permix/config'] = configFile
 
-  // Adding or removing an instance or the context file changes generated
-  // code and types: restart in dev.
+  // Adding/removing an instance or context file changes codegen: restart in dev.
   const watchedFiles = new Set(
     [...sharedDirs, ...serverDirs].map((dir) => join(dir, 'permix'))
   )
@@ -204,7 +194,7 @@ export default function permixModule(
     if (event !== 'add' && event !== 'unlink') {
       return
     }
-    // Nuxt 3 emits paths relative to `srcDir`, Nuxt 4 absolute ones.
+    // Nuxt 3: relative to `srcDir`; Nuxt 4: absolute.
     const absolute = resolve(nuxt.options.srcDir ?? nuxt.options.rootDir, file)
     if (
       watchedFiles.has(absolute.replace(/\.[cm]?[jt]s$/, '')) ||
@@ -214,7 +204,7 @@ export default function permixModule(
     }
   })
 
-  // `#permix/instances`: the shared rules, imported by both the app and Nitro.
+  // `#permix/instances`: shared rules for app and Nitro.
   const instancesFile = join(nuxt.options.buildDir, 'permix/instances.mjs')
   nuxt.options.build.templates.push({
     filename: 'permix/instances.mjs',
@@ -229,7 +219,7 @@ export default function permixModule(
         `export const instances = {`,
         ...entries.map(([name], i) => `  ${JSON.stringify(name)}: i${i},`),
         `}`,
-        // A clear error instead of `reading 'rules'` deep in the runtime.
+        // Clear error instead of `reading 'rules'` deep in the runtime.
         ...entries.map(
           ([name, file], i) =>
             `if (typeof i${i}?.rules !== 'function') throw new Error(${JSON.stringify(
@@ -241,7 +231,7 @@ export default function permixModule(
   })
   nuxt.options.alias['#permix/instances'] = instancesFile
 
-  // Types: register instances and type `definePageMeta({ permix })`.
+  // Register instance types and `definePageMeta({ permix })`.
   const typesFile = join(nuxt.options.buildDir, 'types/permix.d.ts')
   const typesDir = dirname(typesFile)
   const importPath = (file: string) => {
@@ -275,7 +265,7 @@ export default function permixModule(
       ].join('\n'),
   })
 
-  // Server only: `h3` resolves in Nitro's tsconfig, not in the app's.
+  // Server only: `h3` resolves in Nitro's tsconfig, not the app's.
   const nitroTypesFile = join(nuxt.options.buildDir, 'types/permix-nitro.d.ts')
   nuxt.options.build.templates.push({
     filename: 'types/permix-nitro.d.ts',
@@ -292,7 +282,7 @@ export default function permixModule(
       ].join('\n'),
   })
 
-  // `nuxt.config.ts`: type the `permix` key (`@nuxt/schema` resolves there).
+  // Types the `nuxt.config.ts` `permix` key (`@nuxt/schema` resolves there).
   const configTypesFile = join(
     nuxt.options.buildDir,
     'types/permix-config.d.ts'
@@ -384,8 +374,7 @@ export default function permixModule(
       handler: runtime('server/handler.mjs'),
     })
 
-    // The endpoint answers per user: never let a catch-all `isr` / `swr` /
-    // `cache` / `prerender` rule share it through Nitro or a CDN.
+    // Per-user response: never shared via catch-all `isr`/`swr`/`cache`/`prerender` rules or a CDN.
     config.routeRules ||= {}
     const existing = config.routeRules[endpoint] ?? {}
     config.routeRules[endpoint] = {
@@ -397,8 +386,7 @@ export default function permixModule(
       headers: { ...existing.headers, 'cache-control': 'private, no-store' },
     }
 
-    // Respect `imports: false`. Without auto-imports, import the utilities
-    // from `permix/nuxt/server`.
+    // Respect `imports: false` (then import from `permix/nuxt/server`).
     if (config.imports !== false) {
       const from = runtime('server/utils.mjs')
       config.imports ||= {}

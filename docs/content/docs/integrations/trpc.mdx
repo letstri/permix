@@ -45,15 +45,13 @@ const router = t.router({
 })
 ```
 
-`checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work with `setupContext`. The middleware around `setupContext` can be async.
+`checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work with `setupContext`, which can run in async middleware.
 
 ## Context key
 
-`.contextKey('name')` returns a new factory that stores the instance under that key, and its literal type is inferred. Without it, the key is `'permix'`. The original factory is left unchanged, so one base factory can produce several independent ones.
+`.contextKey('name')` returns a new factory that stores the instance under that key (literal type inferred); the default key is `'permix'`. The original is unchanged, so one base factory can produce several independent ones. The new factory keeps `createPermix` options such as `onForbidden`, but not hooks: call `.contextKey()` first, then register hooks on the factory it returns.
 
-The new factory keeps the options passed to `createPermix`, such as `onForbidden`, but not hooks registered on the original. Call `.contextKey()` first, then register hooks on the factory it returns.
-
-To type a variable holding a custom-key factory, pass the key to `TrpcPermix`:
+To type a custom-key factory variable, pass the key to `TrpcPermix`:
 
 ```ts
 import type { TrpcPermix } from 'permix/trpc'
@@ -83,11 +81,11 @@ const router = t.router({
 })
 ```
 
-`permix.getRules(ctx)` returns the request's rules from the context, or `null` when `setupContext` has not run.
+`permix.getRules(ctx)` returns the request's rules, or `null` when `setupContext` has not run.
 
 ## Forbidden response
 
-A denied `checkMiddleware` throws a `TRPCError` with code `FORBIDDEN`. Pass `onForbidden` to throw your own error. Pass your context type as the second type argument to type `ctx` (and your meta type as the third to type `meta`):
+A denied `checkMiddleware` throws a `TRPCError` with code `FORBIDDEN`. Pass `onForbidden` to throw your own error. The second type argument types `ctx`; the third types `meta`:
 
 ```ts
 const permix = createPermix<Definition, Context>({
@@ -104,14 +102,14 @@ The handler receives:
 
 - `path`: the checked permission, such as `'post.read'` (`null` for callback checks), and its `data`.
 - `procedurePath`: the tRPC procedure path, such as `'posts.create'`.
-- `ctx`, `type`, `input`, `getRawInput`, `meta`, `signal` and `batchIndex` from tRPC's middleware options. Without a context type argument, `ctx` is `Record<string, unknown>`. With one, `checkMiddleware` only type-checks on procedures whose context provides it.
-- `next`: tRPC's `next()`. To let the request through anyway, return its result.
+- `ctx`, `type`, `input`, `getRawInput`, `meta`, `signal` and `batchIndex` from tRPC's middleware options. Without a context type argument, `ctx` is `Record<string, unknown>`; with one, `checkMiddleware` type-checks only on procedures whose context provides it.
+- `next`: tRPC's `next()`. Return its result to let the request through anyway.
 
-Any other return value, including `undefined`, makes Permix throw the default `FORBIDDEN` error. Returning anything but the result of `next()` is also a type error.
+Any other return value, including `undefined`, is a type error and makes Permix throw the default `FORBIDDEN` error.
 
 ## Hooks
 
-Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` fires on every check, and `hookOnce` fires for the first request only. See [Events](/docs/guide/events).
+Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` on every check; `hookOnce` fires for the first request only. See [Events](/docs/guide/events).
 
 ## Example
 

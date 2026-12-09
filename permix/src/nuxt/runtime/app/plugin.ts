@@ -18,8 +18,7 @@ import { createPermixAppState, providePermixAppState } from './state'
 export default defineNuxtPlugin({
   name: 'permix',
   async setup(nuxtApp: any) {
-    // `app.baseURL` may change at runtime (`NUXT_APP_BASE_URL`), and Nitro
-    // mounts its routes under it. The endpoint itself is fixed at build time.
+    // `app.baseURL` is runtime (`NUXT_APP_BASE_URL`, Nitro mounts under it); endpoint is build-time.
     const url = resolveEndpointURL(
       useRuntimeConfig().app.baseURL ?? '/',
       endpoint

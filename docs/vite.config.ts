@@ -24,8 +24,7 @@ export default defineConfig({
   ],
   environments: {
     ssr: {
-      // Prefer ESM builds: lucide-react's `node` export is CJS, and its bundled
-      // `require('react')` loads a second React copy during prerender.
+      // ESM first: lucide-react's CJS `node` export `require`s a second React during prerender.
       resolve: { conditions: ['module'] },
     },
   },

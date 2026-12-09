@@ -12,10 +12,8 @@ export interface PermixContext<T extends Definition> {
 const PERMIX_CONTEXT_KEY = Symbol('svelte-permix')
 
 /**
- * Provides Permix context to the Svelte component tree.
- *
- * Must be called during component initialization (inside `<PermixProvider>`).
- *
+ * Provides Permix context to the Svelte tree. Call during component init
+ * (inside `<PermixProvider>`).
  * @link https://permix.letstri.dev/docs/integrations/svelte
  */
 export function providePermix<T extends Definition>(
@@ -30,8 +28,7 @@ export function providePermix<T extends Definition>(
       snapshot = instance.getSnapshot()
     })
 
-  // Subscribe right away (not in an effect) so a `<PermixHydrate>` below sees
-  // its `hydrate()` reflected before its children render.
+  // Subscribe now, not in an effect, so a child `<PermixHydrate>`'s `hydrate()` applies before its children render.
   let unsubscribe = listen(permix)
 
   setContext<PermixContext<T>>(PERMIX_CONTEXT_KEY, {
@@ -47,7 +44,7 @@ export function providePermix<T extends Definition>(
   })
 
   if (typeof source === 'function') {
-    // Follow a swapped instance (e.g. per user or tenant).
+    // Follow instance swaps (e.g. per user/tenant).
     $effect.pre(() => {
       const next = source()
       untrack(() => {
@@ -80,11 +77,8 @@ export function usePermixContext<T extends Definition>(): PermixContext<T> {
 }
 
 /**
- * Access Permix check and readiness state inside a Svelte component.
- *
- * Checks run against the instance from the nearest `<PermixProvider>` (or
- * `<PermixHydrate>` during SSR); the `permix` argument only types the result.
- *
+ * `check` and `isReady` in a Svelte component. Checks use the nearest
+ * `<PermixProvider>` (or `<PermixHydrate>` in SSR); `permix` only types the result.
  * @link https://permix.letstri.dev/docs/integrations/svelte
  */
 export function usePermix<T extends Definition>(

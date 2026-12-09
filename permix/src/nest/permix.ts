@@ -10,9 +10,8 @@ import type { Rules } from '../core/permix'
 import type { MaybePromise } from '../utils'
 
 /**
- * HTTP request object from `ExecutionContext.switchToHttp().getRequest()`.
- * Nest supports several HTTP adapters with no request type in common, so this
- * stays `any`; annotate your own `@Req()` parameters to get a typed request.
+ * `switchToHttp().getRequest()` result. `any`: Nest's HTTP adapters share no
+ * request type; annotate `@Req()` params yourself.
  */
 export type NestHttpRequest = any
 
@@ -23,9 +22,8 @@ export interface GuardContext {
 
 export interface PermixOptions<D extends Definition> {
   /**
-   * Called when a `@Check` decorator denies the request. Defaults to throwing
-   * a Nest `ForbiddenException` with `{ error: 'Forbidden' }`. The handler is
-   * expected to throw: returning normally lets Nest raise its own
+   * Called when `@Check` denies. Default: throws `ForbiddenException`
+   * `{ error: 'Forbidden' }`. Should throw; returning lets Nest throw its own
    * `ForbiddenException`.
    */
   onForbidden?: (params: CheckContext<D> & GuardContext) => MaybePromise<void>
@@ -54,10 +52,8 @@ function buildPermix<D extends Definition>(
   )
 
   /**
-   * Nest guard that sets up a per-request Permix instance. Register globally
-   * with `APP_GUARD`, or per-controller / per-route with `@UseGuards`.
-   *
-   * Non-HTTP contexts (RPC, WebSockets, GraphQL) are left untouched.
+   * Guard creating a per-request instance. Register via `APP_GUARD` or
+   * `@UseGuards`. Skips non-HTTP contexts (RPC, WebSockets, GraphQL).
    */
   function guard(
     callbackOrRules:
@@ -86,8 +82,7 @@ function buildPermix<D extends Definition>(
     if (!checks?.length) {
       return true
     }
-    // `guard()` skips non-HTTP contexts, so there is no instance to check
-    // against — fail closed rather than let the `@Check` through.
+    // `guard()` skips non-HTTP contexts: no instance, so fail closed.
     if (context.getType() !== 'http') {
       throw new PermixNotFoundError(key)
     }
@@ -111,10 +106,9 @@ function buildPermix<D extends Definition>(
     return false
   }
 
-  // A controller-level `@Check` attaches `enforceClass`, a handler-level one
-  // `enforceHandler`. Nest runs controller guards before route guards, so
-  // when the handler has its own `@Check` the controller copy defers to it:
-  // the check then runs once, after any route-level `guard()` set the rules.
+  // Controller `@Check` → `enforceClass`, handler `@Check` → `enforceHandler`.
+  // Nest runs controller guards first, so `enforceClass` defers to a handler
+  // `@Check`: it runs once, after any route-level `guard()` set the rules.
   const enforceClass: CanActivate = {
     canActivate: (context) =>
       readChecks<D>(checkMetadataKey, context.getHandler())?.length
@@ -128,13 +122,9 @@ function buildPermix<D extends Definition>(
   }
 
   /**
-   * Method or class decorator that enforces a permission. A handler-level
-   * `@Check` overrides a controller-level one, and a subclass's `@Check`
-   * overrides its base controller's. Stacked `@Check` decorators on the same
-   * handler or controller must all pass.
-   *
-   * Throws `PermixNotFoundError` when `guard()` has not run for the request,
-   * so a forgotten setup guard is a loud failure, not an unprotected route.
+   * Method/class decorator enforcing a permission. Handler `@Check` overrides
+   * controller's; subclass's overrides base's. Stacked `@Check`s must all
+   * pass. Throws `PermixNotFoundError` if `guard()` didn't run.
    */
   const Check = (...args: CheckArgs<D>): MethodDecorator & ClassDecorator =>
     ((
@@ -143,9 +133,8 @@ function buildPermix<D extends Definition>(
       descriptor?: TypedPropertyDescriptor<unknown>
     ) => {
       const metadataTarget = descriptor?.value ?? target
-      // Own metadata only: a subclass `@Check` replaces the base controller's
-      // instead of adding to it. Enforcement still reads inherited metadata,
-      // so a subclass without its own `@Check` keeps the base's.
+      // Own metadata only, so a subclass `@Check` replaces the base's.
+      // Enforcement reads inherited metadata: no own `@Check` keeps the base's.
       const ownChecks = Reflect.getOwnMetadata(
         checkMetadataKey,
         metadataTarget
@@ -156,8 +145,7 @@ function buildPermix<D extends Definition>(
         [...(ownChecks ?? []), args],
         metadataTarget
       )
-      // Nest inherits `@UseGuards` metadata too, so the guard is attached
-      // only where no base class attached it already.
+      // `@UseGuards` is inherited too: attach only if no base did.
       if (!inheritedChecks) {
         UseGuards(descriptor ? enforceHandler : enforceClass)(
           target,
@@ -179,10 +167,8 @@ function buildPermix<D extends Definition>(
 }
 
 /**
- * Create a guard factory that wires Permix into NestJS routes.
- *
- * `.contextKey('name')` returns a new factory with a custom request key
- * (the default is a unique `Symbol('permix')` per factory).
+ * NestJS guard factory. Request key defaults to a unique `Symbol('permix')`
+ * per factory (see `.contextKey()`).
  *
  * @link https://permix.letstri.dev/docs/integrations/nest
  */
@@ -201,15 +187,13 @@ function createFactory<D extends Definition>(
   })
 }
 
-/** Return type of {@link createPermix}. */
+/** {@link createPermix} return type. */
 export type NestPermix<D extends Definition> = ReturnType<
   typeof buildPermix<D>
 > & {
   /**
-   * Return a new, independent factory (same options) that stores the
-   * request-scoped instance under `newKey`. This factory keeps its own key.
-   * Hooks are not shared between the two, so call `.contextKey()` first and
-   * register hooks on the factory it returns.
+   * New independent factory (same options) storing the instance under
+   * `newKey`. Hooks aren't shared: register them on the returned factory.
    */
   contextKey: (newKey: string | symbol) => NestPermix<D>
 }

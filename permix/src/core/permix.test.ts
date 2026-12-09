@@ -664,7 +664,7 @@ describe('deep rules', () => {
 
       expect(fn).toHaveBeenCalledTimes(0)
       expect(permix.isReady()).toBe(false)
-      // check still works with hydrated booleans even though not ready
+      // check works on hydrated booleans before ready
       expect(permix.check('post.create')).toBe(true)
 
       permix.setup({ post: { create: true, read: false } })

@@ -6,8 +6,7 @@ import { permix } from './lib/permix'
 
 import './style.css'
 
-// Vite resolves `vue` to the runtime-only build, so use a render function
-// instead of a `template` string for the root component.
+// Vite's `vue` is runtime-only: use a render function, not a `template` string.
 createApp({
   render: () => h(PermixProvider, { permix }, () => h(App)),
 }).mount('#app')

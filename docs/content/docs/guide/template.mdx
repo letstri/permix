@@ -4,7 +4,7 @@ description: Define reusable, typed rule sets with templates
 icon: RiFileCopyLine
 ---
 
-`template` defines rules apart from `setup`, type-checked against the instance definition. A static template returns a function without parameters; a dynamic one takes your runtime values.
+`template` defines rules apart from `setup`, type-checked against the instance definition. A static template returns a parameterless function; a dynamic one takes runtime values.
 
 ```ts
 const editorPermissions = permix.template({
@@ -49,7 +49,7 @@ const invalidTemplate = permix.template({
 
 ## Standalone templates
 
-Without an instance at hand, for example in a separate file, type the return value with `Rules` (or use [`createRules`](/docs/guide/setup) for static rules):
+Without an instance at hand (e.g. in a separate file), type the return value with `Rules`, or use [`createRules`](/docs/guide/setup) for static rules:
 
 ```ts twoslash title="/lib/permix-template-standalone.ts"
 import type { Rules } from 'permix'

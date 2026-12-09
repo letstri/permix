@@ -37,17 +37,17 @@ sources:
 
 # Permix — check, frontend, server
 
-Assumes a `permix` instance already exists (see **permix-getting-started**). Load the reference file that matches the task instead of reading everything:
+Assumes a `permix` instance exists (see **permix-getting-started**). Load only the matching reference:
 
 | Task | Reference |
 | --- | --- |
 | `permix.check()` paths, callbacks, `~all`/`~any`, ReBAC/ABAC with entity data, `isReady` | [references/check.md](references/check.md) |
-| React, Vue, Nuxt, Solid, or Svelte UI — `permix/nuxt` module, `PermixProvider`, `usePermix`, `createComponents`, SSR `dehydrate`/`hydrate` for Next.js / TanStack Start / React Router | [references/frontend.md](references/frontend.md) |
-| Protecting Express, Hono, Fastify, NestJS, tRPC, oRPC, Node, `permix/server`, Elysia, TanStack Start server functions, Next.js, or Nuxt server routes — `setupMiddleware`/`setupContext`, `checkMiddleware`, Nest `guard` / `@Check`, Nuxt `requirePermission`; Drizzle definitions; Better Auth sessions and roles (`permix/better-auth`) | [references/server.md](references/server.md) |
+| React/Vue/Nuxt/Solid/Svelte UI — `permix/nuxt` module, `PermixProvider`, `usePermix`, `createComponents`, SSR `dehydrate`/`hydrate` for Next.js / TanStack Start / React Router | [references/frontend.md](references/frontend.md) |
+| Protecting Express, Hono, Fastify, NestJS, tRPC, oRPC, Node, `permix/server`, Elysia, TanStack Start server functions, Next.js, Nuxt server routes — `setupMiddleware`/`setupContext`, `checkMiddleware`, Nest `guard` / `@Check`, Nuxt `requirePermission`; Drizzle definitions; Better Auth sessions/roles (`permix/better-auth`) | [references/server.md](references/server.md) |
 
 ## Rules that apply everywhere
 
-- **Authorization must run on the server.** Client-side `check` (React/Vue/Nuxt/Solid/Svelte) is UX only — mirror every path on the server: `checkMiddleware` (Nest `@Check`, React Router `checkOrThrow`), or in Nuxt `definePageMeta({ permix })` page rules plus `requirePermission(event, ...)` in server routes. See [references/server.md](references/server.md).
-- **Use the same schema and path strings** (`post.update`, not ad-hoc strings) across client hooks and server middleware, or types and behavior drift apart.
-- **`check` before `setup`/`hydrate`** throws `PermixNotReadyError` (core, React, Vue, Solid, Svelte, `<Check>`) — gate UI with `isReady`/`isReadyAsync`, and set up the per-request instance before checking on the server. Exception: Nuxt's `usePermix().check` and `<PermixCheck>` never throw — they return `false` until permissions load (and after a failed load: check `usePermix().error`).
-- **SSR `hydrate` alone is not enough.** It only restores booleans; call `setup` again on the client for function-based/ReBAC rules — see the SSR section of [references/frontend.md](references/frontend.md).
+- **Authorize on the server.** Client `check` (React/Vue/Nuxt/Solid/Svelte) = UX only. Mirror every path server-side: `checkMiddleware` (Nest `@Check`, React Router `checkOrThrow`); Nuxt: `definePageMeta({ permix })` + `requirePermission(event, ...)` in server routes. See [references/server.md](references/server.md).
+- **Same schema + path strings** (`post.update`, no ad-hoc strings) in client hooks and server middleware, else types/behavior drift.
+- **`check` before `setup`/`hydrate` throws `PermixNotReadyError`** (core, React, Vue, Solid, Svelte, `<Check>`). Gate UI on `isReady`/`isReadyAsync`; on server, set up per-request instance before checking. Exception: Nuxt `usePermix().check` / `<PermixCheck>` never throw — `false` until loaded (also after failed load: see `usePermix().error`).
+- **SSR `hydrate` alone insufficient.** Restores booleans only; call `setup` again on client for function/ReBAC rules — SSR section of [references/frontend.md](references/frontend.md).

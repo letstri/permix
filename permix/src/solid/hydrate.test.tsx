@@ -8,7 +8,7 @@ import { PermixHydrate, PermixProvider } from './components'
 import { usePermix } from './hooks'
 import '@testing-library/jest-dom/vitest'
 
-// A real hydration needs a server build; fake the hydration pass instead.
+// Real hydration needs a server build; fake the pass.
 const hydration = vi.hoisted(() => ({ active: false }))
 vi.mock('solid-js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('solid-js')>()),
@@ -55,7 +55,7 @@ describe('PermixHydrate with an instance set up before hydration', () => {
       hydration.active = false
     }
 
-    // The server renders `state` (see hydrate.ssr.test.ts).
+    // SSR renders `state` (see hydrate.ssr.test.ts).
     expect(app.rendered[0]).toBe('true')
 
     await Promise.resolve()

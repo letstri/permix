@@ -8,9 +8,8 @@ import { PermixError } from '../core'
 import type { NextPermix } from './permix'
 import { createPermix } from './permix'
 
-// Simulates Next.js: inside a render, `cache()` memoizes per request (the
-// current `scope`); in route handlers and server actions it does not memoize
-// at all (`scope` is `null`).
+// Simulates Next.js `cache()`: memoized per request (`scope`) in a render, not
+// at all in route handlers/actions (`scope` is `null`).
 const request = vi.hoisted(() => ({
   scope: new Map() as Map<unknown, unknown> | null,
 }))
@@ -154,8 +153,7 @@ describe('next createPermix(rules)', () => {
       const nested: Promise<unknown>[] = []
       let fromRules: Promise<unknown> | undefined
       const rules = vi.fn(() => {
-        // Re-entrant call from inside the rules callback: it would wait for
-        // itself, so it rejects instead of hanging.
+        // Re-entrant call would wait on itself, so it rejects instead of hanging.
         fromRules = permix.get()
         fromRules.catch(() => {})
         return rulesFor('alice')

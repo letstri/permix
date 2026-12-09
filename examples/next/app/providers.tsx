@@ -19,8 +19,7 @@ function ClientRulesSetup({
   children: React.ReactNode
 }) {
   useLayoutEffect(() => {
-    // Same rules as the server (`lib/permix.server.ts`), with function rules
-    // that the dehydrated state can't carry.
+    // Same rules as the server, restoring function rules lost in dehydration.
     permix.setup(rulesFor(session))
   }, [permix, session])
 
@@ -36,9 +35,8 @@ export function Providers({
   session: Session | null
   children: React.ReactNode
 }) {
-  // A client component still renders on the server, so a module-level instance
-  // would be shared by every request. `useState` gives one instance per request
-  // during SSR and one per tab in the browser.
+  // Client components also render on the server: a module-level instance would be
+  // shared across requests. `useState` = one per request (SSR), one per tab.
   // eslint-disable-next-line react/hook-use-state
   const [permix] = useState(() => createPermix<PermissionsDefinition>())
 

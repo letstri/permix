@@ -96,12 +96,11 @@ describe('components', () => {
     })
     await tick()
 
-    // The first render uses `state`, like the server (see
-    // hydrate.ssr.test.ts), so hydration matches its markup.
+    // First render uses `state` like SSR (see hydrate.ssr.test.ts), so markup matches.
     expect(rendered[0]).toBe('true')
     expect(getByTestId('create')).toHaveTextContent('false')
 
-    // Later `state` updates don't override `setup()` either.
+    // Later `state` updates don't override `setup()`.
     await rerender({
       permix,
       state: { post: { create: true, read: true } },
@@ -267,8 +266,7 @@ describe('components', () => {
         }>()
       )
 
-    // Type-only: never called. svelte-check types `<Check>` in markup through
-    // the construct signature, so these mirror markup usage.
+    // Type-only, never called. Mirrors markup: svelte-check types `<Check>` via the construct signature.
     function TypeOnly(target: Element, children: Snippet) {
       return [
         new Check({ target, props: { path: 'post.read', children } }),
