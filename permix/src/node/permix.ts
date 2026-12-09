@@ -1,13 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import { PermixNotFoundError } from '../core'
-import { createAdapter } from '../core/adapter'
+import { createAdapter, toNextError } from '../core/adapter'
 import type { CheckArgs, CheckContext } from '../core/check'
 import type { Definition } from '../core/definitions'
 import type { Rules } from '../core/permix'
 import type { MaybePromise } from '../utils'
 
-type NextFunction = (err?: unknown) => void
+export type NextFunction = (err?: unknown) => MaybePromise<void>
 
 export type Handler = (
   req: IncomingMessage,
@@ -15,9 +15,14 @@ export type Handler = (
   next: NextFunction
 ) => Promise<void>
 
-export interface MiddlewareContext {
+/** Context passed to a `setupMiddleware` callback. */
+export interface SetupContext {
   req: IncomingMessage
   res: ServerResponse
+}
+
+/** Context passed to `onForbidden`. */
+export interface MiddlewareContext extends SetupContext {
   next: NextFunction
 }
 
@@ -31,27 +36,44 @@ export interface PermixOptions<D extends Definition> {
   ) => MaybePromise<void>
 }
 
+/**
+ * Keeps a rejection from being reported as unhandled before the middleware
+ * awaits the promise, which still rethrows it there.
+ */
+function markHandled(promise: Promise<unknown>): void {
+  promise.catch(() => {
+    // Observed where the promise is awaited.
+  })
+}
+
 function buildPermix<D extends Definition>(
-  resolveKey: () => string | symbol,
-  options: PermixOptions<D> = {}
+  key: string | symbol,
+  options: PermixOptions<D>
 ) {
   const adapter = createAdapter<D, IncomingMessage, string | symbol>(
-    resolveKey,
+    () => key,
     (req, key) => Reflect.get(req, key)
   )
 
+  // Every failure goes to `next(error)`, like Express. `next()` itself runs
+  // outside the `try` so errors from downstream handlers are not re-forwarded.
   function setupMiddleware(
     callbackOrRules:
-      | ((context: MiddlewareContext) => MaybePromise<Rules<D>>)
+      | ((context: SetupContext) => MaybePromise<Rules<D>>)
       | Rules<D>
   ): Handler {
     return async (req, res, next) => {
-      Reflect.set(
-        req,
-        resolveKey(),
-        await adapter.setup(callbackOrRules, { req, res, next })
-      )
-      next()
+      try {
+        Reflect.set(
+          req,
+          key,
+          await adapter.setup(callbackOrRules, { req, res })
+        )
+      } catch (error) {
+        await next(toNextError(error))
+        return
+      }
+      await next()
     }
   }
 
@@ -61,28 +83,53 @@ function buildPermix<D extends Definition>(
       const permix = adapter.get(req)
 
       if (!permix) {
-        next(new PermixNotFoundError(resolveKey()))
+        await next(new PermixNotFoundError(key))
         return
       }
 
-      if (!permix.check(...args)) {
-        await adapter.forbid(
-          args,
-          { req, res, next },
-          {
-            onForbidden: options.onForbidden,
-            fallback: ({ res }) => {
-              res.statusCode = 403
-              res.setHeader('Content-Type', 'application/json')
-              res.end(JSON.stringify({ error: 'Forbidden' }))
-            },
-            handled: () => true,
-          }
-        )
+      // `onForbidden` may call `next` itself; errors after that are not ours
+      // to forward, or `next` would run twice. Its continuation is awaited
+      // even when `onForbidden` does not return it.
+      const forwarded: Promise<void>[] = []
+      const forbiddenNext: NextFunction = (error) => {
+        const continuation = (async () => next(error))()
+        markHandled(continuation)
+        forwarded.push(continuation)
+        return continuation
+      }
+
+      try {
+        if (!permix.check(...args)) {
+          await adapter.forbid(
+            args,
+            { req, res, next: forbiddenNext },
+            {
+              onForbidden: options.onForbidden,
+              fallback: ({ res }) => {
+                if (res.headersSent) {
+                  res.end()
+                  return
+                }
+                res.statusCode = 403
+                res.setHeader('Content-Type', 'application/json')
+                res.end(JSON.stringify({ error: 'Forbidden' }))
+              },
+              handled: () => true,
+            }
+          )
+          await Promise.all(forwarded)
+          return
+        }
+      } catch (error) {
+        if (forwarded.length) {
+          await Promise.all(forwarded)
+          throw error
+        }
+        await next(toNextError(error))
         return
       }
 
-      next()
+      await next()
     }
 
   return adapter.expose({
@@ -97,8 +144,8 @@ function buildPermix<D extends Definition>(
 /**
  * Create a middleware factory that wires Permix into raw Node.js HTTP servers.
  *
- * Use `.contextKey('name')` to set a custom request key (defaults to a unique
- * `Symbol('permix')`).
+ * `.contextKey('name')` returns a new factory with a custom request key
+ * (the default is a unique `Symbol('permix')` per factory).
  *
  * @example
  * ```ts
@@ -124,18 +171,27 @@ function buildPermix<D extends Definition>(
  */
 export function createPermix<D extends Definition>(
   options: PermixOptions<D> = {}
-) {
-  let key: string | symbol = Symbol('permix')
-  const permix = buildPermix<D>(() => key, options)
+): NodePermix<D> {
+  return createFactory<D>(Symbol('permix'), options)
+}
 
-  return Object.assign(permix, {
-    contextKey(newKey: string | symbol) {
-      key = newKey
-      return permix
-    },
+function createFactory<D extends Definition>(
+  key: string | symbol,
+  options: PermixOptions<D>
+): NodePermix<D> {
+  return Object.assign(buildPermix<D>(key, options), {
+    contextKey: (newKey: string | symbol) => createFactory<D>(newKey, options),
   })
 }
 
 export type NodePermix<D extends Definition> = ReturnType<
-  typeof createPermix<D>
->
+  typeof buildPermix<D>
+> & {
+  /**
+   * Return a new, independent factory (same options) that stores the
+   * request-scoped instance under `newKey`. This factory keeps its own key.
+   * Hooks are not shared between the two, so call `.contextKey()` first and
+   * register hooks on the factory it returns.
+   */
+  contextKey: (newKey: string | symbol) => NodePermix<D>
+}

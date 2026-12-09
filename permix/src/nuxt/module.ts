@@ -34,7 +34,6 @@ interface NuxtLike {
     alias: Record<string, string>
     plugins: (string | { src: string; mode?: string })[]
     build: { transpile: (string | RegExp)[]; templates: any[] }
-    runtimeConfig: { public: Record<string, any> }
     permix?: ModuleOptions
   }
   hook: (name: string, fn: (...args: any[]) => any) => void
@@ -99,9 +98,11 @@ export default function permixModule(
     )
   }
   const options = {
-    endpoint: '/_permix',
     ...nuxt.options.permix,
     ...inlineOptions,
+    // An explicit `endpoint: undefined` must not override the default.
+    endpoint:
+      inlineOptions?.endpoint ?? nuxt.options.permix?.endpoint ?? '/_permix',
   }
   const endpoint = normalizeEndpoint(options.endpoint)
 
@@ -181,7 +182,17 @@ export default function permixModule(
     )
   }
 
-  nuxt.options.runtimeConfig.public.permix = { endpoint }
+  // `#permix/config`: build-time options for the app. Not runtime config: the
+  // Nitro route is fixed at build time, so a runtime override
+  // (`NUXT_PUBLIC_…`) would point the browser at a route that doesn't exist.
+  const configFile = join(nuxt.options.buildDir, 'permix/config.mjs')
+  nuxt.options.build.templates.push({
+    filename: 'permix/config.mjs',
+    dst: configFile,
+    write: true,
+    getContents: () => `export const endpoint = ${JSON.stringify(endpoint)}`,
+  })
+  nuxt.options.alias['#permix/config'] = configFile
 
   // Adding or removing an instance or the context file changes generated
   // code and types: restart in dev.

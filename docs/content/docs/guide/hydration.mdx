@@ -38,7 +38,11 @@ permix.check('post.read', { isPublic: true }) // false until setup() runs again
 
 ## Server-side rendering
 
-Create one instance per request on the server, since a shared one leaks rules between users. Embed the dehydrated state in the page and hydrate it on the client. The framework integrations do this with `PermixHydrate` (see [React](/docs/integrations/react) or [Next.js](/docs/integrations/next)).
+Create one instance per request on the server, since a shared one leaks rules between users. Embed the dehydrated state in the page and hydrate it on the client. The framework integrations do this with `PermixHydrate` (see [React](/docs/integrations/react), [Next.js](/docs/integrations/next), [Vue](/docs/integrations/vue), [Svelte](/docs/integrations/svelte) or [Solid](/docs/integrations/solid)).
+
+`PermixHydrate` hydrates the client instance only until it is ready. A new `state` before `setup()` hydrates again, but after `setup()` the rules it set win and `state` changes are ignored, so a refetch or navigation never replaces function rules with booleans. To change permissions after that, such as on sign-in or sign-out, call `setup()` again. Calling `permix.hydrate()` yourself always replaces the rules.
+
+The server always renders from `state`, since it can't know what the browser set up. So when the client instance is already set up before the page hydrates, `PermixHydrate` still renders the hydration pass from `state`, without touching the instance, so the markup matches the server's. Right after, it switches to the rules from `setup()`.
 
 ```ts twoslash
 import express from 'express'

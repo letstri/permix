@@ -8,7 +8,7 @@ icon: RiDatabase2Line
 
 | Import path | Drizzle version | Detects |
 | --- | --- | --- |
-| `permix/drizzle` | v1 (`>=1.0.0-rc`) | tables and views, via Drizzle's `extractTablesFromSchema` |
+| `permix/drizzle` | v1 (`>=1.0.0-rc`) | tables and views (and, from `1.0.0-rc.6`, exported subqueries), via Drizzle's `extractTablesFromSchema` |
 | `permix/drizzle/legacy` | v0 (`>=0.30 <1`) | tables only, via `is(value, Table)` |
 
 Both have the same API, so upgrading Drizzle is a one-line import change. Drizzle is an optional peer dependency.
@@ -54,8 +54,8 @@ permix.check('posts.delete') // false
 
 ### Drizzle v0
 
-```ts twoslash title="/lib/drizzle-legacy.ts"
-import { relations } from 'drizzle-orm/_relations'
+```ts title="/lib/drizzle-legacy.ts"
+import { relations } from 'drizzle-orm'
 import { integer, pgTable, serial, text } from 'drizzle-orm/pg-core'
 import { createPermix } from 'permix/drizzle/legacy'
 
@@ -92,11 +92,11 @@ Non-entity exports are skipped, including `defineRelations(...)` in v1 and `rela
 
 ## Custom actions
 
-Pass an `actions` tuple with `as const` so the action names stay literal:
+Pass an `actions` array. The action names stay literal without `as const`:
 
 ```ts
 const permix = createPermix(schema, {
-  actions: ['view', 'edit', 'archive'] as const,
+  actions: ['view', 'edit', 'archive'],
 })
 
 permix.setup({
@@ -106,6 +106,34 @@ permix.setup({
 
 permix.check('posts.edit') // true
 ```
+
+An empty or non-array `actions` throws `PermixInvalidActionsError`, exported from both `permix/drizzle` and `permix/drizzle/legacy`.
+
+## With a server integration
+
+`createPermix(schema)` returns a single core instance. To get one instance per request from a [server integration](/docs/integrations/express), pass the schema's definition type to that integration's `createPermix` instead:
+
+```ts
+import type { DrizzleDefinition } from 'permix/drizzle'
+import { createPermix } from 'permix/express'
+import * as schema from './schema'
+
+const permix = createPermix<DrizzleDefinition<typeof schema>>()
+
+app.use(
+  permix.setupMiddleware(({ req }) => ({
+    users: { create: false, read: true, update: false, delete: false },
+    posts: {
+      create: !!req.user,
+      read: true,
+      update: !!req.user,
+      delete: false,
+    },
+  }))
+)
+```
+
+`DrizzleDefinition<typeof schema, Actions>` takes your custom actions as the second type argument, for example `DrizzleDefinition<typeof schema, ['view', 'edit']>`. Import it from `permix/drizzle/legacy` for Drizzle v0.
 
 ## Tables and actions at runtime
 

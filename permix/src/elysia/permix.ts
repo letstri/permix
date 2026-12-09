@@ -3,11 +3,25 @@ import type { Context } from 'elysia'
 import { createAdapter } from '../core/adapter'
 import type { CheckArgs, CheckContext } from '../core/check'
 import type { Definition } from '../core/definitions'
-import type { Rules } from '../core/permix'
+import type { Permix, Rules } from '../core/permix'
 import type { MaybePromise } from '../utils'
 
+/**
+ * Elysia's `Context` as a hook sees it on any route: `params` is widened
+ * because scoped and global hooks also run on routes without those params.
+ */
+export type ElysiaContext = Omit<Context, 'params'> & {
+  params: Record<string, string | undefined>
+}
+
+/**
+ * What the returned hooks read from Elysia. Kept structural so they fit
+ * local, scoped and global `onBeforeHandle` and route `beforeHandle` alike.
+ */
+export type HookContext = Pick<Context, 'request' | 'set'>
+
 export interface MiddlewareContext {
-  context: Context
+  context: ElysiaContext
 }
 
 export interface PermixOptions<D extends Definition> {
@@ -21,38 +35,47 @@ export interface PermixOptions<D extends Definition> {
 }
 
 function buildPermix<D extends Definition>(
-  resolveKey: () => string | symbol,
-  options: PermixOptions<D> = {}
+  key: string | symbol,
+  options: PermixOptions<D>
 ) {
-  const adapter = createAdapter<D, Context, string | symbol>(
-    resolveKey,
-    (context, key) => Reflect.get(context.store, key)
+  // Keyed by the request: `context.store` is shared by the whole app, so
+  // storing the instance there would leak it into other (concurrent) requests.
+  const instances = new WeakMap<Request, Map<string | symbol, Permix<D>>>()
+
+  const adapter = createAdapter<D, HookContext, string | symbol>(
+    () => key,
+    (context, key) => instances.get(context.request)?.get(key)
   )
 
   function setupMiddleware(
     callbackOrRules:
       | ((context: MiddlewareContext) => MaybePromise<Rules<D>>)
       | Rules<D>
-  ) {
-    return async (context: Context) => {
-      Reflect.set(
-        context.store,
-        resolveKey(),
-        await adapter.setup(callbackOrRules, { context })
-      )
+  ): (context: HookContext) => Promise<void> {
+    return async (context) => {
+      // Elysia passes its full context; the hook type only names what it needs.
+      const instance = await adapter.setup(callbackOrRules, {
+        context: context as ElysiaContext,
+      })
+      let byKey = instances.get(context.request)
+      if (!byKey) {
+        byKey = new Map()
+        instances.set(context.request, byKey)
+      }
+      byKey.set(key, instance)
     }
   }
 
   const checkMiddleware: (
     ...args: CheckArgs<D>
-  ) => (context: Context) => MaybePromise<any> =
+  ) => (context: HookContext) => Promise<any> =
     (...args) =>
     async (context) => {
       if (!adapter.getOrThrow(context).check(...args)) {
         // `beforeHandle` returning `undefined` runs the handler.
         return await adapter.forbid(
           args,
-          { context },
+          { context: context as ElysiaContext },
           {
             onForbidden: options.onForbidden,
             fallback: ({ context }) => {
@@ -76,8 +99,8 @@ function buildPermix<D extends Definition>(
 /**
  * Create a middleware factory that wires Permix into Elysia routes.
  *
- * Use `.contextKey('name')` to set a custom context key (defaults to a unique
- * `Symbol('permix')`).
+ * `.contextKey('name')` returns a new factory with a custom context key
+ * (the default is a unique `Symbol('permix')` per factory).
  *
  * @example
  * ```ts
@@ -92,8 +115,9 @@ function buildPermix<D extends Definition>(
  *   .onBeforeHandle(permix.setupMiddleware(({ context }) => ({
  *     post: { create: true, read: true },
  *   })))
- *   .onBeforeHandle('/posts', permix.checkMiddleware('post.read'))
- *   .get('/posts', () => ({ ok: true }))
+ *   .get('/posts', () => ({ ok: true }), {
+ *     beforeHandle: permix.checkMiddleware('post.read'),
+ *   })
  *   .listen(3000)
  * ```
  *
@@ -101,18 +125,27 @@ function buildPermix<D extends Definition>(
  */
 export function createPermix<D extends Definition>(
   options: PermixOptions<D> = {}
-) {
-  let key: string | symbol = Symbol('permix')
-  const permix = buildPermix<D>(() => key, options)
+): ElysiaPermix<D> {
+  return createFactory<D>(Symbol('permix'), options)
+}
 
-  return Object.assign(permix, {
-    contextKey(newKey: string | symbol) {
-      key = newKey
-      return permix
-    },
+function createFactory<D extends Definition>(
+  key: string | symbol,
+  options: PermixOptions<D>
+): ElysiaPermix<D> {
+  return Object.assign(buildPermix<D>(key, options), {
+    contextKey: (newKey: string | symbol) => createFactory<D>(newKey, options),
   })
 }
 
 export type ElysiaPermix<D extends Definition> = ReturnType<
-  typeof createPermix<D>
->
+  typeof buildPermix<D>
+> & {
+  /**
+   * Return a new, independent factory (same options) that stores the
+   * request-scoped instance under `newKey`. This factory keeps its own key.
+   * Hooks are not shared between the two, so call `.contextKey()` first and
+   * register hooks on the factory it returns.
+   */
+  contextKey: (newKey: string | symbol) => ElysiaPermix<D>
+}

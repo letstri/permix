@@ -34,20 +34,42 @@ const setupPermix = permix.setupMiddleware(async ({ req }) => {
 
 const canReadPosts = permix.checkMiddleware('post.read')
 
+function fail(res: http.ServerResponse) {
+  res.statusCode = 500
+  res.end()
+}
+
 http
   .createServer(async (req, res) => {
-    await setupPermix(req, res, () => {})
+    await setupPermix(req, res, async (error) => {
+      if (error) {
+        fail(res)
+        return
+      }
 
-    if (req.method === 'GET' && req.url === '/posts') {
-      await canReadPosts(req, res, () => {
-        res.end(JSON.stringify({ posts: getAllPosts() }))
-      })
-    }
+      if (req.method === 'GET' && req.url === '/posts') {
+        await canReadPosts(req, res, (error) => {
+          if (error) {
+            fail(res)
+            return
+          }
+          res.end(JSON.stringify({ posts: getAllPosts() }))
+        })
+        return
+      }
+
+      res.statusCode = 404
+      res.end()
+    })
   })
   .listen(3000)
 ```
 
-`setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work in the setup callback. When `setupMiddleware` has not run for the request, `checkMiddleware` calls `next(error)` with a `PermixNotFoundError`.
+The setup callback receives `req` and `res`; Permix calls `next()` itself once the rules resolve. `setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work in the setup callback. `next` may be async: both middlewares await it.
+
+Every error goes to `next(error)`, as in Express: a `PermixNotFoundError` when `setupMiddleware` has not run for the request, and anything the setup callback, a rule or `onForbidden` throws or rejects with (a falsy value such as `undefined` arrives wrapped in a `PermixError`, with the value as its `cause`). Check the argument of `next` before serving the route. Permix calls `next` once per middleware and doesn't catch errors thrown by `next` itself: those reject the returned promise.
+
+`getRules(req)` returns the current rules for the request, or `null` when `setupMiddleware` has not run.
 
 ## Check in a handler
 
@@ -77,7 +99,7 @@ const permix = createPermix<Definition>({
 })
 ```
 
-The handler receives `req`, `res`, `next`, the checked `path` (`null` for callback checks) and its `data`. Permix never calls `next()` after a denial, so your `onForbidden` must end the response.
+The handler receives `req`, `res`, `next`, the checked `path` (`null` for callback checks) and its `data`. Permix never calls `next()` after a denial, so your `onForbidden` must end the response: if it doesn't, the request hangs until the client times out. When it forwards with `next(error)`, the middleware waits for that call to settle, even if `onForbidden` doesn't return or await it.
 
 ## Hooks
 

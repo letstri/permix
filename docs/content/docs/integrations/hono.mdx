@@ -43,6 +43,44 @@ app.get('/posts', permix.checkMiddleware('post.read'), (c) =>
 
 `setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work in the setup callback.
 
+## Typed context
+
+`c` is untyped (`Context<any>`) by default: `app.use()` can't pass your app's `Env` into the callback. Pass the `Env` yourself to type `c.get()` and `c.var`, either to `createPermix` (it then also types `c` in `onForbidden`):
+
+```ts
+import { createMiddleware } from 'hono/factory'
+
+interface AppEnv {
+  Variables: { user: { id: string } }
+}
+
+const auth = createMiddleware<AppEnv>(async (c, next) => {
+  c.set('user', await getUser(c))
+  await next()
+})
+
+const permix = createPermix<Definition, AppEnv>()
+
+const app = new Hono<AppEnv>()
+
+app.use(auth)
+app.use(
+  permix.setupMiddleware(({ c }) => {
+    const user = c.get('user') // { id: string }
+    // c.get('usr') is a type error
+
+    return {
+      post: {
+        read: true,
+        update: (post) => post?.authorId === user.id,
+      },
+    }
+  })
+)
+```
+
+or per call, as `permix.setupMiddleware<AppEnv>(...)` and `permix.checkMiddleware<AppEnv>(...)`. When `createPermix` has an `Env`, a per-call `Env` on `checkMiddleware` must extend it.
+
 ## Check in a handler
 
 ```ts
@@ -57,7 +95,17 @@ app.put('/posts/:id', async (c) => {
 })
 ```
 
-`get(c)` returns `null` when `setupMiddleware` has not run; `getOrThrow(c)` throws `PermixNotFoundError` instead.
+`get(c)` returns `null` when `setupMiddleware` has not run; `getOrThrow(c)` throws `PermixNotFoundError` instead. `getRules(c)` returns the request's rules, or `null`.
+
+## Context key
+
+The instance is stored with `c.set()` under a unique `Symbol('permix')` per factory, and `permix.key` returns the key. `.contextKey('name')` returns a new, independent factory that uses a string key, for example to read it with `c.get('permix')`; the original keeps its own key. Hooks don't carry over, so call `.contextKey()` first and register hooks on the factory it returns:
+
+```ts
+const permix = createPermix<Definition>().contextKey('permix')
+```
+
+When `setupMiddleware` has not run for the request, `checkMiddleware` throws `PermixNotFoundError`, which reaches `app.onError`.
 
 ## Forbidden response
 
@@ -70,7 +118,7 @@ const permix = createPermix<Definition>({
 })
 ```
 
-The handler receives `c`, the checked `path` (`null` for callback checks) and its `data`. If it returns `undefined`, Permix still sends the default `403`, so a denied request never reaches the route.
+The handler receives `c`, the checked `path` (`null` for callback checks) and its `data`. It may also return nothing: any value that isn't a `Response` (such as `undefined`) sends the default `403`, even if the handler assigned `c.res`, so a denied request never reaches the route.
 
 ## Hooks
 

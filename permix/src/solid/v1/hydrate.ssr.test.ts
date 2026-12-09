@@ -1,6 +1,6 @@
 import { createComponent } from 'solid-js-v1'
 import { isServer, renderToString } from 'solid-js-v1/web'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { createComponents, PermixHydrate, PermixProvider, usePermix } from '.'
 import type { DehydratedState, ValidateDefinition } from '../../core'
@@ -65,6 +65,17 @@ describe('permix solid v1 ssr', () => {
     expect(html).toContain('cannot-read')
   })
 
+  it('renders `state` even when the provider instance is set up', () => {
+    // The browser's hydration pass renders `state` too, then `setup()` rules.
+    const permix = createPermix<Definition>({
+      post: { create: false, read: true },
+    })
+    const html = renderApp(permix, { post: { create: true, read: false } })
+
+    expect(html).toContain('true:false:false')
+    expect(html).toContain('can-create')
+  })
+
   it('keeps each render isolated from the module-level instance', () => {
     const permix = createPermix<Definition>()
 
@@ -75,5 +86,15 @@ describe('permix solid v1 ssr', () => {
       renderApp(permix, { post: { create: false, read: false } })
     ).toContain('cannot-create')
     expect(permix.getRules()).toBeNull()
+  })
+
+  it('does not subscribe to the shared instance on the server', () => {
+    const permix = createPermix<Definition>()
+    const subscribe = vi.spyOn(permix, 'subscribe')
+
+    renderApp(permix, { post: { create: true, read: false } })
+    renderApp(permix, { post: { create: true, read: false } })
+
+    expect(subscribe).not.toHaveBeenCalled()
   })
 })

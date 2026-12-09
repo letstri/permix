@@ -1,5 +1,7 @@
-import type { ValidateDefinition } from 'permix'
+import type { Rules, ValidateDefinition } from 'permix'
 import { createTemplate } from 'permix'
+
+import type { Session } from '@/lib/auth'
 
 export interface Post {
   id: string
@@ -24,3 +26,26 @@ export const adminTemplate = createTemplate<PermissionsDefinition>({
 export const guestTemplate = createTemplate<PermissionsDefinition>({
   post: { create: false, read: true, update: false, delete: false },
 })
+
+// One source of truth for the rules, used by the server helper and by the
+// client setup in `app/providers.tsx`, so server and client checks agree.
+export function rulesFor(
+  session: Session | null
+): Rules<PermissionsDefinition> {
+  if (!session) {
+    return guestTemplate()
+  }
+
+  if (session.role === 'admin') {
+    return adminTemplate()
+  }
+
+  return {
+    post: {
+      create: true,
+      read: true,
+      update: (post) => post?.authorId === session.userId,
+      delete: false,
+    },
+  }
+}

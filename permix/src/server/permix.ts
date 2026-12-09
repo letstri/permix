@@ -1,6 +1,7 @@
 import { createAdapter } from '../core/adapter'
 import type { CheckArgs, CheckContext } from '../core/check'
 import type { Definition } from '../core/definitions'
+import { PermixError } from '../core/errors'
 import type { Rules } from '../core/permix'
 import type { MaybePromise } from '../utils'
 
@@ -15,41 +16,48 @@ export type Middleware = (
   next: NextFunction
 ) => MaybePromise<Response>
 
-export interface MiddlewareContext {
+/** What a `setupMiddleware` callback receives. */
+export interface SetupContext {
   req: Request
+}
+
+export interface MiddlewareContext extends SetupContext {
   next: NextFunction
 }
 
 export interface PermixOptions<D extends Definition> {
   /**
    * Called when a `checkMiddleware` denies the request. Defaults to a 403 JSON
-   * response of `{ error: 'Forbidden' }`.
+   * response of `{ error: 'Forbidden' }`, which is also sent when this
+   * returns anything other than a `Response`.
    */
   onForbidden?: (
     params: CheckContext<D> & MiddlewareContext
-  ) => MaybePromise<Response>
+  ) => MaybePromise<Response | undefined | void>
 }
 
 function buildPermix<D extends Definition>(
-  resolveKey: () => string | symbol,
-  options: PermixOptions<D> = {}
+  key: string | symbol,
+  options: PermixOptions<D>
 ) {
   const adapter = createAdapter<D, Request, string | symbol>(
-    resolveKey,
+    () => key,
     (req, key) => Reflect.get(req, key)
   )
 
   function setupMiddleware(
     callbackOrRules:
-      | ((context: MiddlewareContext) => MaybePromise<Rules<D>>)
+      | ((context: SetupContext) => MaybePromise<Rules<D>>)
       | Rules<D>
   ): Middleware {
     return async (req, next) => {
-      Reflect.set(
-        req,
-        resolveKey(),
-        await adapter.setup(callbackOrRules, { req, next })
-      )
+      const instance = await adapter.setup(callbackOrRules, { req })
+      // Getter-only `Request` properties (`url`, `headers`, …) reject the set.
+      if (!Reflect.set(req, key, instance)) {
+        throw new PermixError(
+          `Cannot store the instance on the request under "${String(key)}". Pick a different contextKey.`
+        )
+      }
       return await next()
     }
   }
@@ -61,7 +69,8 @@ function buildPermix<D extends Definition>(
         return await next()
       }
 
-      return await adapter.forbid(
+      // `handled` guarantees a `Response`: anything else got the fallback.
+      return (await adapter.forbid(
         args,
         { req, next },
         {
@@ -71,8 +80,9 @@ function buildPermix<D extends Definition>(
               status: 403,
               headers: { 'Content-Type': 'application/json' },
             }),
+          handled: (result) => result instanceof Response,
         }
-      )
+      )) as Response
     }
 
   return adapter.expose({
@@ -90,8 +100,8 @@ function buildPermix<D extends Definition>(
  * Middleware follows the web-standard `(req, next) => Response` pattern used by
  * [srvx](https://github.com/h3js/srvx) and similar runtimes.
  *
- * Call `.contextKey('name')` to set a custom request key. Omit it to use a
- * fresh `Symbol('permix')` as the default key.
+ * `.contextKey('name')` returns a new factory with a custom request key
+ * (the default is a unique `Symbol('permix')` per factory).
  *
  * @example
  * ```ts
@@ -118,18 +128,27 @@ function buildPermix<D extends Definition>(
  */
 export function createPermix<D extends Definition>(
   options: PermixOptions<D> = {}
-) {
-  let key: string | symbol = Symbol('permix')
-  const permix = buildPermix<D>(() => key, options)
+): ServerPermix<D> {
+  return createFactory<D>(Symbol('permix'), options)
+}
 
-  return Object.assign(permix, {
-    contextKey(newKey: string | symbol) {
-      key = newKey
-      return permix
-    },
+function createFactory<D extends Definition>(
+  key: string | symbol,
+  options: PermixOptions<D>
+): ServerPermix<D> {
+  return Object.assign(buildPermix<D>(key, options), {
+    contextKey: (newKey: string | symbol) => createFactory<D>(newKey, options),
   })
 }
 
 export type ServerPermix<D extends Definition> = ReturnType<
-  typeof createPermix<D>
->
+  typeof buildPermix<D>
+> & {
+  /**
+   * Return a new, independent factory (same options) that stores the
+   * request-scoped instance under `newKey`. This factory keeps its own key.
+   * Hooks are not shared between the two, so call `.contextKey()` first and
+   * register hooks on the factory it returns.
+   */
+  contextKey: (newKey: string | symbol) => ServerPermix<D>
+}

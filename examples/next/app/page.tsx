@@ -35,8 +35,8 @@ export default async function Home() {
           >
             Next.js integration guide
           </a>
-          . Rules are set once in the root layout, checked on the server in
-          pages and route handlers, then dehydrated for client components.
+          . Rules resolve once per request, the first time a layout, page or
+          route handler checks them, then are dehydrated for client components.
         </p>
       </header>
 

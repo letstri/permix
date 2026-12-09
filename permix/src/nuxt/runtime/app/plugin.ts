@@ -4,22 +4,30 @@ import {
   useRequestURL,
   useRuntimeConfig,
 } from '#imports'
+import { endpoint } from '#permix/config'
 
 import type { PermixPayload } from './setup'
-import { resolveEndpointURL, setupOnClient, setupOnServer } from './setup'
+import {
+  readPayload,
+  resolveEndpointURL,
+  setupOnClient,
+  setupOnServer,
+} from './setup'
 import { createPermixAppState, providePermixAppState } from './state'
 
 export default defineNuxtPlugin({
   name: 'permix',
   async setup(nuxtApp: any) {
-    const config = useRuntimeConfig()
-    const { endpoint } = config.public.permix as { endpoint: string }
-    const url = resolveEndpointURL(config.app.baseURL ?? '/', endpoint)
+    // `app.baseURL` may change at runtime (`NUXT_APP_BASE_URL`), and Nitro
+    // mounts its routes under it. The endpoint itself is fixed at build time.
+    const url = resolveEndpointURL(
+      useRuntimeConfig().app.baseURL ?? '/',
+      endpoint
+    )
 
-    const state = createPermixAppState(async () => {
-      const response = await (globalThis as any).$fetch(url)
-      return (response as PermixPayload).context
-    })
+    const state = createPermixAppState(async () =>
+      readPayload((await (globalThis as any).$fetch(url)) as PermixPayload)
+    )
     providePermixAppState(nuxtApp, state)
 
     if (import.meta.server) {

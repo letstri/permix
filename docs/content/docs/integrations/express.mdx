@@ -41,7 +41,7 @@ app.get('/posts', permix.checkMiddleware('post.read'), (req, res) => {
 })
 ```
 
-`setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work in the setup callback.
+The setup callback receives `req` and `res`; Permix calls `next()` itself once the rules resolve, and passes a thrown or rejected callback to `next(err)`. `setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work in the setup callback.
 
 ## Check in a handler
 
@@ -58,7 +58,17 @@ app.put('/posts/:id', async (req, res) => {
 })
 ```
 
-`get(req)` returns `null` when `setupMiddleware` has not run; `getOrThrow(req)` throws `PermixNotFoundError` instead.
+`get(req)` returns `null` when `setupMiddleware` has not run; `getOrThrow(req)` throws `PermixNotFoundError` instead. `getRules(req)` returns the request's rules, or `null`.
+
+## Request key
+
+The instance is stored on `req` under a unique `Symbol('permix')` per factory, and `permix.key` returns the key. `.contextKey('name')` returns a new, independent factory that uses a string key instead; the original keeps its own key. Hooks don't carry over, so call `.contextKey()` first and register hooks on the factory it returns:
+
+```ts
+const permix = createPermix<Definition>().contextKey('permix')
+```
+
+When `setupMiddleware` has not run for the request, `checkMiddleware` calls `next(err)` with a `PermixNotFoundError`, so Express's error handler answers it.
 
 ## Forbidden response
 
@@ -72,7 +82,7 @@ const permix = createPermix<Definition>({
 })
 ```
 
-The handler receives `req`, `res`, `next`, the checked `path` (`null` for callback checks) and its `data`. Permix never calls `next()` after a denial, so the route never runs, and your `onForbidden` must send the response.
+The handler receives `req`, `res`, `next`, the checked `path` (`null` for callback checks) and its `data`. Permix never calls `next()` after a denial, so the route never runs, and your `onForbidden` must send the response: if it doesn't, the request hangs until the client times out.
 
 ## Hooks
 

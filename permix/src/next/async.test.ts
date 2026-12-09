@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 
 import type { DehydratedState, Permix, ValidateDefinition } from '../core'
+import { PermixError } from '../core'
 import type { NextPermix } from './permix'
 import { createPermix } from './permix'
 
@@ -147,13 +148,16 @@ describe('next createPermix(rules)', () => {
     ['in a render', startRequest],
     ['in a route handler', startRouteHandler],
   ])(
-    'lets user code use the helper while it is setting up (%s)',
+    'lets hooks use the helper while it is setting up, but not the rules callback (%s)',
     async (_, start) => {
       start()
       const nested: Promise<unknown>[] = []
+      let fromRules: Promise<unknown> | undefined
       const rules = vi.fn(() => {
-        // Re-entrant call from inside the rules callback.
-        nested.push(permix.get())
+        // Re-entrant call from inside the rules callback: it would wait for
+        // itself, so it rejects instead of hanging.
+        fromRules = permix.get()
+        fromRules.catch(() => {})
         return rulesFor('alice')
       })
       const permix = createPermix<Definition>(rules)
@@ -169,14 +173,30 @@ describe('next createPermix(rules)', () => {
 
       const instance = await permix.get()
 
+      await expect(fromRules).rejects.toThrow(PermixError)
       await expect(Promise.all(nested)).resolves.toStrictEqual([
-        instance,
         instance,
         instance,
       ])
       expect(rules).toHaveBeenCalledOnce()
       expect(onSetup).toHaveBeenCalledOnce()
       expect(onReady).toHaveBeenCalledOnce()
+    }
+  )
+
+  it.each([
+    ['in a render', startRequest],
+    ['in a route handler', startRouteHandler],
+  ])(
+    'rejects instead of hanging when the rules callback awaits the helper (%s)',
+    async (_, start) => {
+      start()
+      const permix = createPermix<Definition>(async () => {
+        await permix.check('post.create')
+        return rulesFor('alice')
+      })
+
+      await expect(permix.get()).rejects.toThrow(PermixError)
     }
   )
 

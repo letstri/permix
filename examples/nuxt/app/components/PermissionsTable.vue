@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { posts } from '#shared/users'
 
-const { check, isReady } = usePermix()
+const { check, isReady, error } = usePermix()
 const flags = usePermix('flags')
 </script>
 
 <template>
   <p data-test="ready">ready: {{ isReady }}</p>
+  <p v-if="error" data-test="error">
+    Couldn't load permissions: {{ error.message }}
+  </p>
   <ul>
     <li data-test="create">post.create: {{ check('post.create') }}</li>
     <li data-test="admin">admin.access: {{ check('admin.access') }}</li>

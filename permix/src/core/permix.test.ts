@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 
+import type { ValidateDefinition } from './definitions'
 import { PermixNotReadyError, PermixRuleNotDefinedError } from './errors'
 import { createPermix } from './permix'
 
@@ -832,5 +833,98 @@ describe('deep rules', () => {
         isReady: true,
       })
     })
+
+    it('should expose the new snapshot to setup and ready hooks', () => {
+      const permix = createPermix<{ post: ['read'] }>()
+      const seen: unknown[] = []
+
+      permix.hook('setup', () => seen.push(permix.getSnapshot()))
+      permix.hook('ready', () => seen.push(permix.getSnapshot()))
+      permix.setup({ post: { read: true } })
+
+      expect(seen).toStrictEqual([
+        { rules: { post: { read: true } }, isReady: true },
+        { rules: { post: { read: true } }, isReady: true },
+      ])
+    })
+  })
+
+  describe('throwing hooks', () => {
+    it('should still fire ready and notify subscribers, then rethrow', () => {
+      const permix = createPermix<{ post: ['read'] }>()
+      const ready = vi.fn()
+      const listener = vi.fn()
+      permix.hook('setup', () => {
+        throw new Error('setup hook failed')
+      })
+      permix.hook('ready', ready)
+      permix.subscribe(listener)
+
+      expect(() => {
+        permix.setup({ post: { read: true } })
+      }).toThrow('setup hook failed')
+      expect(ready).toHaveBeenCalledOnce()
+      expect(listener).toHaveBeenCalledOnce()
+      expect(permix.isReady()).toBe(true)
+      expect(permix.check('post.read')).toBe(true)
+    })
+
+    it('should rethrow the first error when several steps throw', () => {
+      const permix = createPermix<{ post: ['read'] }>()
+      permix.hook('setup', () => {
+        throw new Error('first')
+      })
+      permix.hook('ready', () => {
+        throw new Error('second')
+      })
+
+      expect(() => {
+        permix.setup({ post: { read: true } })
+      }).toThrow('first')
+    })
+  })
+
+  describe('malformed input', () => {
+    it('should throw PermixRuleNotDefinedError for a non-string path', () => {
+      const permix = createPermix<{ post: ['read'] }>({ post: { read: true } })
+
+      // @ts-expect-error -- untyped callers
+      expect(() => permix.check(undefined)).toThrow(PermixRuleNotDefinedError)
+    })
+
+    it('should treat non-boolean leaves as denied in ~any/~all', () => {
+      const permix = createPermix<{ post: ['read', 'edit'] }>()
+      // @ts-expect-error -- untyped callers
+      permix.setup({ post: { read: 'yes', edit: null } })
+
+      expect(permix.check('~any')).toBe(false)
+      expect(permix.check('post.~all')).toBe(false)
+    })
+  })
+})
+
+describe('definition validation', () => {
+  it('should resolve to the definition when it is valid', () => {
+    expectTypeOf<
+      ValidateDefinition<{
+        post: ['create', { name: 'edit'; type: { id: string } }]
+        workspace: { member: ['invite'] }
+      }>
+    >().toEqualTypeOf<{
+      post: ['create', { name: 'edit'; type: { id: string } }]
+      workspace: { member: ['invite'] }
+    }>()
+  })
+
+  it('should reject names that break dot-paths', () => {
+    expectTypeOf<
+      ValidateDefinition<{ post: ['a.b'] }>
+    >().toEqualTypeOf<'[Permix]: "a.b" must not contain "." or start with "~"'>()
+    expectTypeOf<
+      ValidateDefinition<{ '~post': ['read'] }>
+    >().toEqualTypeOf<'[Permix]: "~post" must not contain "." or start with "~"'>()
+    expectTypeOf<
+      ValidateDefinition<{ workspace: { 'a.b': ['read'] } }>
+    >().toEqualTypeOf<'[Permix]: "a.b" must not contain "." or start with "~"'>()
   })
 })

@@ -1,7 +1,12 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
+import type { Ref } from 'vue'
+import { createSSRApp, defineComponent, h, nextTick, shallowRef } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 
+import type { DehydratedState, ValidateDefinition } from '../core'
 import { createPermix, PermixRuleNotDefinedError } from '../core'
+import type { CheckProps } from './components'
 import { createComponents, PermixHydrate, PermixProvider } from './components'
 import { usePermix } from './composables'
 import { mountWithPermix } from './test-utils'
@@ -90,6 +95,155 @@ describe('components', () => {
     })
 
     expect(wrapper.text()).toBe('true:false')
+  })
+
+  it('re-hydrates on a new state only until setup() runs', async () => {
+    const permix = createPermix<{
+      post: [{ name: 'edit'; type: { authorId: string } }]
+    }>()
+    const state = shallowRef({ post: { edit: false } })
+
+    const TestComponent = {
+      template:
+        "<div>{{ check('post.edit', { authorId: '1' }) }}:{{ check('post.edit', { authorId: '2' }) }}</div>",
+      setup() {
+        const { check } = usePermix(permix)
+        return { check }
+      },
+    }
+
+    const wrapper = mount({
+      template: `
+        <PermixProvider :permix="permix">
+          <PermixHydrate :state="state">
+            <TestComponent />
+          </PermixHydrate>
+        </PermixProvider>
+      `,
+      components: { PermixProvider, PermixHydrate, TestComponent },
+      setup() {
+        return { permix, state }
+      },
+    })
+
+    expect(wrapper.text()).toBe('false:false')
+
+    state.value = { post: { edit: true } }
+    await nextTick()
+    expect(wrapper.text()).toBe('true:true')
+
+    permix.setup({ post: { edit: (post) => post?.authorId === '1' } })
+    await nextTick()
+    expect(wrapper.text()).toBe('true:false')
+
+    state.value = { post: { edit: true } }
+    await nextTick()
+    expect(wrapper.text()).toBe('true:false')
+    expect(permix.check('post.edit', { authorId: '2' })).toBe(false)
+  })
+
+  it('hydrates with the server state, then switches to the rules from setup()', async () => {
+    type Definition = ValidateDefinition<{ post: ['create'] }>
+    const Probe = defineComponent(() => {
+      const { check } = usePermix(createPermix<Definition>())
+      return () => h('span', String(check('post.create')))
+    })
+    const App = (
+      permix: ReturnType<typeof createPermix<Definition>>,
+      state: Ref<DehydratedState<Definition>>
+    ) =>
+      createSSRApp({
+        render: () =>
+          h(PermixProvider, { permix }, () =>
+            h(PermixHydrate, { state: state.value }, () => h(Probe))
+          ),
+      })
+
+    // Server: a render-local instance renders `state`, whatever the
+    // provider's instance holds.
+    vi.stubGlobal('window', undefined)
+    let html: string
+    try {
+      html = await renderToString(
+        App(
+          createPermix<Definition>({ post: { create: false } }),
+          shallowRef({ post: { create: true } })
+        )
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    expect(html).toContain('<span>true</span>')
+
+    // Browser: the instance is set up before hydration.
+    const permix = createPermix<Definition>()
+    permix.setup({ post: { create: false } })
+    const container = document.createElement('div')
+    container.innerHTML = html
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => {
+      warn.mockRestore()
+      error.mockRestore()
+    })
+
+    const state = shallowRef<DehydratedState<Definition>>({
+      post: { create: true },
+    })
+    const app = App(permix, state)
+    app.mount(container)
+    onTestFinished(() => {
+      app.unmount()
+    })
+
+    // The hydration pass matched the server markup.
+    expect(warn).not.toHaveBeenCalled()
+    expect(error).not.toHaveBeenCalled()
+
+    // Then `setup()` won, also over later `state` updates.
+    await nextTick()
+    expect(container.textContent).toBe('false')
+    state.value = { post: { create: true } }
+    await nextTick()
+    expect(container.textContent).toBe('false')
+    expect(permix.getRules()).toStrictEqual({ post: { create: false } })
+  })
+
+  it('hydrates a swapped provider instance when `state` is unchanged', async () => {
+    type Definition = ValidateDefinition<{ post: ['create'] }>
+    const first = createPermix<Definition>()
+    const current = shallowRef(first)
+
+    const TestComponent = {
+      template: "<div>{{ check('post.create') }}</div>",
+      setup() {
+        const { check } = usePermix(first)
+        return { check }
+      },
+    }
+
+    const wrapper = mount({
+      template: `
+        <PermixProvider :permix="permix">
+          <PermixHydrate :state="state">
+            <TestComponent />
+          </PermixHydrate>
+        </PermixProvider>
+      `,
+      components: { PermixProvider, PermixHydrate, TestComponent },
+      setup() {
+        return { permix: current, state: { post: { create: true } } }
+      },
+    })
+
+    expect(wrapper.text()).toBe('true')
+
+    const second = createPermix<Definition>()
+    current.value = second
+    await nextTick()
+
+    expect(second.getRules()).toStrictEqual({ post: { create: true } })
+    expect(wrapper.text()).toBe('true')
   })
 
   it('should work with Check component', () => {
@@ -304,5 +458,64 @@ describe('components', () => {
     expect(() => mountWithPermix(TestActionComponent, permix)).toThrow(
       PermixRuleNotDefinedError
     )
+  })
+
+  it('types data from the action at the path', () => {
+    const { Check } =
+      createComponents(
+        createPermix<{
+          post: [
+            'read',
+            { name: 'edit'; type: { authorId: string } },
+            { name: 'delete'; type: { authorId: string }; required: true },
+          ]
+        }>()
+      )
+
+    // Type-only: never called.
+    function TypeOnly(context: Parameters<typeof Check>[1]) {
+      Check({ path: 'post.read' }, context)
+      // @ts-expect-error no `type`: `data` is not allowed
+      Check({ path: 'post.read', data: { authorId: '1' } }, context)
+      Check({ path: 'post.edit' }, context)
+      Check({ path: 'post.edit', data: { authorId: '1' } }, context)
+      // @ts-expect-error wrong `data` type
+      Check({ path: 'post.edit', data: { id: 1 } }, context)
+      Check({ path: 'post.delete', data: { authorId: '1' } }, context)
+      // @ts-expect-error `required: true`: `data` is required
+      Check({ path: 'post.delete' }, context)
+      Check({ path: 'post.~any' }, context)
+      Check({ path: '~all', reverse: true }, context)
+      // @ts-expect-error `~any`/`~all` take no `data`
+      Check({ path: '~any', data: { authorId: '1' } }, context)
+      // @ts-expect-error not a path
+      Check({ path: 'post.nope' }, context)
+      // @ts-expect-error the `path` prop is a string, not a callback
+      Check({ path: () => true }, context)
+    }
+    expectTypeOf(TypeOnly).toBeFunction()
+  })
+
+  it('keeps `data` tied to each path in `CheckProps` with the default `P`', () => {
+    type D = ValidateDefinition<{
+      post: ['read', { name: 'delete'; type: { id: string }; required: true }]
+    }>
+
+    type OnlyRequired = ValidateDefinition<{
+      post: [{ name: 'delete'; type: { id: string }; required: true }]
+    }>
+
+    const any: CheckProps<OnlyRequired> = { path: '~any' }
+    const all: CheckProps<D> = { path: 'post.~all', reverse: true }
+    const read: CheckProps<D> = { path: 'post.read' }
+    const remove: CheckProps<D> = { path: 'post.delete', data: { id: '1' } }
+    // @ts-expect-error `required: true`: `data` is required
+    const missing: CheckProps<D> = { path: 'post.delete' }
+    // @ts-expect-error `~any` takes no `data`
+    const extra: CheckProps<D> = { path: '~any', data: { id: '1' } }
+    // @ts-expect-error `post.read` takes no `data`
+    const readData: CheckProps<D> = { path: 'post.read', data: { id: '1' } }
+
+    expectTypeOf([any, all, read, remove, missing, extra, readData]).toBeArray()
   })
 })

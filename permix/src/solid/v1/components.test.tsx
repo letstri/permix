@@ -1,7 +1,8 @@
 import { createSignal } from 'solid-js-v1'
 import { render, waitFor } from 'solid-testing-library-v1'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 
+import type { ValidateDefinition } from '../../core'
 import { createPermix, PermixRuleNotDefinedError } from '../../core'
 import { createComponents, PermixHydrate, PermixProvider } from './components'
 import { usePermix } from './hooks'
@@ -105,6 +106,80 @@ describe('components', () => {
     await waitFor(() => {
       expect(container.firstChild).toHaveTextContent('true')
     })
+  })
+
+  it('renders `state` first like the server, then the rules from setup()', () => {
+    const permix = createPermix<{ post: ['create'] }>({
+      post: { create: false },
+    })
+    const rendered: string[] = []
+
+    const TestComponent = () => {
+      const { check } = usePermix(permix)
+      return (
+        <div>
+          {(() => {
+            const value = String(check('post.create'))
+            rendered.push(value)
+            return value
+          })()}
+        </div>
+      )
+    }
+
+    const { container } = render(() => (
+      <PermixProvider permix={permix}>
+        <PermixHydrate state={{ post: { create: true } }}>
+          <TestComponent />
+        </PermixHydrate>
+      </PermixProvider>
+    ))
+
+    // The first render uses `state`, like the server (see
+    // hydrate.ssr.test.ts), so hydration matches its markup.
+    expect(rendered[0]).toBe('true')
+    expect(container.firstChild).toHaveTextContent('false')
+    expect(permix.getRules()).toStrictEqual({ post: { create: false } })
+  })
+
+  it('ignores a new state once setup() has run', async () => {
+    type Definition = ValidateDefinition<{
+      post: [{ name: 'edit'; type: { authorId: string } }]
+    }>
+    const permix = createPermix<Definition>()
+    const [state, setState] = createSignal({ post: { edit: true } })
+
+    const TestComponent = () => {
+      const { check } = usePermix(permix)
+      return (
+        <div>
+          {String(check('post.edit', { authorId: '1' }))}:
+          {String(check('post.edit', { authorId: '2' }))}
+        </div>
+      )
+    }
+
+    const { container } = render(() => (
+      <PermixProvider permix={permix}>
+        <PermixHydrate<Definition> state={state()}>
+          <TestComponent />
+        </PermixHydrate>
+      </PermixProvider>
+    ))
+
+    expect(container.firstChild).toHaveTextContent('true:true')
+
+    permix.setup({ post: { edit: (post) => post?.authorId === '1' } })
+
+    await waitFor(() => {
+      expect(container.firstChild).toHaveTextContent('true:false')
+    })
+
+    setState({ post: { edit: true } })
+
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(container.firstChild).toHaveTextContent('true:false')
+    expect(permix.check('post.edit', { authorId: '2' })).toBe(false)
   })
 
   it('should work with Check component', () => {
@@ -312,5 +387,71 @@ describe('components', () => {
         </PermixProvider>
       ))
     ).toThrow(PermixRuleNotDefinedError)
+  })
+
+  it('should not re-hydrate when a signal read by a setup hook changes', () => {
+    const permix = createPermix<{
+      post: [{ name: 'edit'; type: { id: string } }]
+    }>()
+    const [user, setUser] = createSignal('a')
+    permix.hook('setup', () => {
+      user()
+    })
+
+    render(() => (
+      <PermixProvider permix={permix}>
+        <PermixHydrate state={{ post: { edit: false } }}>
+          <span />
+        </PermixHydrate>
+      </PermixProvider>
+    ))
+    permix.setup({ post: { edit: (post) => post?.id === '1' } })
+    setUser('b')
+
+    expect(permix.check('post.edit', { id: '1' })).toBe(true)
+  })
+
+  it('types data from the action at the path', () => {
+    type Definition = ValidateDefinition<{
+      post: [
+        'read',
+        { name: 'edit'; type: { authorId: string } },
+        { name: 'delete'; type: { authorId: string }; required: true },
+      ]
+    }>
+    const { Check } = createComponents<Definition>()
+
+    // Type-only: never rendered.
+    function TypeOnly() {
+      return (
+        <>
+          <Check path="post.read">-</Check>
+          {/* @ts-expect-error no `type`: `data` is not allowed */}
+          <Check path="post.read" data={{ authorId: '1' }}>
+            -
+          </Check>
+          <Check path="post.edit">-</Check>
+          <Check path="post.edit" data={{ authorId: '1' }}>
+            -
+          </Check>
+          {/* @ts-expect-error wrong `data` type */}
+          <Check path="post.edit" data={{ id: 1 }}>
+            -
+          </Check>
+          <Check path="post.delete" data={{ authorId: '1' }}>
+            -
+          </Check>
+          {/* @ts-expect-error `required: true`: `data` is required */}
+          <Check path="post.delete">-</Check>
+          <PermixHydrate<Definition>
+            // @ts-expect-error `create` is not an action of the definition
+            state={{ post: { create: true } }}
+          >
+            -
+          </PermixHydrate>
+        </>
+      )
+    }
+    expectTypeOf(TypeOnly).toBeFunction()
   })
 })

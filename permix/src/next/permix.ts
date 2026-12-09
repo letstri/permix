@@ -1,7 +1,7 @@
 import { cache } from 'react'
 
 import type { Permix as PermixCore } from '../core'
-import { createTemplate } from '../core'
+import { createTemplate, PermixError } from '../core'
 import { createInstanceFactory } from '../core/adapter'
 import type { CheckArgs } from '../core/check'
 import type { Definition } from '../core/definitions'
@@ -16,6 +16,8 @@ type InstanceFactory<D extends Definition> = ReturnType<
 interface RequestState<D extends Definition> {
   permix: PermixCore<D>
   ready?: Promise<PermixCore<D>>
+  /** `true` while the rules callback runs. */
+  resolving?: boolean
 }
 
 // The subset of `AsyncLocalStorage` used here. Next.js exposes it as a global
@@ -96,7 +98,9 @@ export interface NextAsyncPermix<
  * Pass a `rules` callback to have the helper resolve the rules itself, the
  * first time any layout, page, route handler or server action uses it: once
  * per request while rendering, once per call elsewhere (which also fires the
- * `setup` and `ready` hooks again). Its methods are then async:
+ * `setup` and `ready` hooks again). Its methods are then async;
+ * calling them inside the `rules` callback itself rejects with a `PermixError`,
+ * because they would wait for the rules being resolved.
  *
  * @example
  * ```ts
@@ -170,13 +174,31 @@ export function createPermix<D extends Definition>(
   const settingUp = createAsyncContext<RequestState<D>>()
 
   function get(): Promise<PermixCore<D>> {
-    const state = settingUp?.getStore() ?? getState()
+    const inSetup = settingUp?.getStore()
+    const state = inSetup ?? getState()
+
+    // A call from inside the rules callback would wait for the rules it is
+    // part of, so the request would never settle: fail loudly instead.
+    if (inSetup?.resolving) {
+      return Promise.reject(
+        new PermixError(
+          'Do not use the permix/next helper inside its own rules function: it waits for those rules. Read what you need (e.g. the session) directly.'
+        )
+      )
+    }
 
     // Store the promise before any user code runs, so a re-entrant call in the
     // same render waits for it instead of starting the setup again.
     state.ready ??= Promise.resolve().then(() => {
       const setup = async () => {
-        state.permix.setup(await resolveRules())
+        state.resolving = true
+        let resolved: Rules<D>
+        try {
+          resolved = await resolveRules()
+        } finally {
+          state.resolving = false
+        }
+        state.permix.setup(resolved)
         return state.permix
       }
       return settingUp ? settingUp.run(state, setup) : setup()

@@ -354,32 +354,71 @@ export function createPermix<D extends Definition>(
   let ready = !!initialRules
   const hooks = createHooks<PermixHooks<D>>()
 
-  const { promise: readyPromise, resolve: resolveReady } = ready
-    ? { promise: Promise.resolve(), resolve: () => undefined }
-    : Promise.withResolvers<void>()
+  // Not `Promise.withResolvers`: it is missing in browsers this client-side
+  // library still supports (e.g. Safari < 17.4).
+  let resolveReady: () => void = () => undefined
+  const readyPromise = ready
+    ? Promise.resolve()
+    : new Promise<void>((resolve) => {
+        resolveReady = resolve
+      })
 
   const checkFn = createCheck<D>(() => rules)
 
   let snapshot: PermixSnapshot<D> = { rules, isReady: ready }
   const listeners = new Set<() => void>()
 
-  function commit() {
-    snapshot = { rules, isReady: ready }
+  function notify() {
     for (const listener of listeners) {
       listener()
     }
   }
 
+  /**
+   * Run every step of a committed state change even if one throws, so a
+   * throwing hook can't swallow the `ready` event or leave subscribers on a
+   * stale snapshot. Rethrows the first error afterwards.
+   */
+  function runAll(steps: (() => void)[]) {
+    let failed = false
+    let firstError: unknown
+    for (const step of steps) {
+      try {
+        step()
+      } catch (error) {
+        if (!failed) {
+          failed = true
+          firstError = error
+        }
+      }
+    }
+    if (failed) {
+      throw firstError
+    }
+  }
+
   return {
     setup(r) {
+      const becameReady = !ready
       rules = createRules<D>(r)
-      hooks.callHook('setup')
-      if (!ready) {
-        ready = true
+      ready = true
+      // Publish the new state before any hook runs, so hooks and listeners
+      // always observe a consistent snapshot.
+      snapshot = { rules, isReady: ready }
+      if (becameReady) {
         resolveReady()
-        hooks.callHook('ready')
       }
-      commit()
+      runAll([
+        () => {
+          hooks.callHook('setup')
+        },
+        () => {
+          if (becameReady) {
+            hooks.callHook('ready')
+          }
+        },
+        notify,
+      ])
     },
     check(...args: CheckArgs<D>): boolean {
       const context = createCheckContext<D>(...args)
@@ -394,8 +433,13 @@ export function createPermix<D extends Definition>(
     },
     hydrate(state) {
       rules = hydrateRules(state)
-      hooks.callHook('setup')
-      commit()
+      snapshot = { rules, isReady: ready }
+      runAll([
+        () => {
+          hooks.callHook('setup')
+        },
+        notify,
+      ])
     },
     template(rules) {
       return createTemplate(rules)

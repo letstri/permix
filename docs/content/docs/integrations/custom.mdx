@@ -93,10 +93,16 @@ export function createPermix<D extends Definition>(
 
       if (options.onForbidden) {
         await options.onForbidden({ ctx, ...createCheckContext<D>(...args) })
-      } else {
-        ctx.status = 403
-        ctx.body = { error: 'Forbidden' }
+        // The handler responded: keep its body
+        if (ctx.body !== undefined) {
+          return
+        }
       }
+
+      // Fail closed: without a body Koa would answer 404, and a body set
+      // upstream (before `next()`) must not stand in for the denial
+      ctx.status = 403
+      ctx.body = { error: 'Forbidden' }
     }
   }
 
@@ -139,6 +145,7 @@ app.use(router.routes())
 
 - **One instance per request.** Never share an instance between requests: rules depend on the current user, and concurrent requests would overwrite each other.
 - **Store it on the request, not in a global.** A `WeakMap` keyed by the request (or context) object is safe and needs no type augmentation. A `Symbol` property works too.
+- **Keep `next` out of the setup callback.** The middleware calls `next()` once the rules resolve; a callback that could call it too would run the rest of the chain twice.
 - **Fail closed.** After a denial, never call `next()`. If `onForbidden` doesn't send a response, fall back to the default `403` so the route handler can't run.
 - **Report a missing setup.** When `checkMiddleware` runs without an instance, throw `PermixNotFoundError` (or pass it to your framework's error handler) instead of allowing the request.
 

@@ -2,11 +2,24 @@ import type { MaybePromise } from '../utils'
 import type { CheckArgs, CheckContext } from './check'
 import { createCheckContext } from './check'
 import type { Definition } from './definitions'
-import { PermixNotFoundError } from './errors'
+import { PermixError, PermixNotFoundError } from './errors'
 import { createHooks } from './hooks'
 import type { Permix, PermixHooks, Rules, RulesPaths } from './permix'
 import { createPermix } from './permix'
 import { createTemplate } from './template'
+
+/**
+ * `next(error)` with a falsy `error` reads as success, so a rule or callback
+ * that throws `undefined` (or `null`, `0`, `''`) must not be forwarded as is.
+ */
+export function toNextError(error: unknown): unknown {
+  if (error) {
+    return error
+  }
+  const wrapped = new PermixError(`A value of ${String(error)} was thrown.`)
+  wrapped.cause = error
+  return wrapped
+}
 
 /**
  * Adapter-level hooks plus a factory for per-request instances that forward

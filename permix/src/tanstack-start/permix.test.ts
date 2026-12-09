@@ -1,12 +1,24 @@
-import { describe, expect, it, vi } from 'vitest'
+import { createServerFn, createStart } from '@tanstack/react-start'
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 
 import type { ValidateDefinition } from '../core'
 import {
   createPermix as createCorePermix,
   PermixError,
+  PermixForbiddenError,
   PermixNotFoundError,
 } from '../core'
 import { createPermix } from './permix'
+
+const server = vi.hoisted(() => ({
+  url: 'http://localhost/',
+  setResponseStatus: vi.fn(),
+}))
+
+vi.mock('@tanstack/react-start/server', () => ({
+  getRequest: () => new Request(server.url),
+  setResponseStatus: server.setResponseStatus,
+}))
 
 type PermissionsDefinition = ValidateDefinition<{
   post: ['create', 'read']
@@ -149,6 +161,34 @@ describe('tanstack-start createPermix', () => {
     )
   })
 
+  it('returns an independent factory from contextKey()', async () => {
+    const base = createPermix<PermissionsDefinition>()
+    const custom = base.contextKey('permissions')
+    const other = base.contextKey('other')
+    const baseCheck = vi.fn()
+    const customCheck = vi.fn()
+    base.hook('check', baseCheck)
+    custom.hook('check', customCheck)
+
+    expect(base.key).toBe('__permix')
+    expect(custom.key).toBe('permissions')
+    expect(other.key).toBe('other')
+
+    const run = runServer(
+      custom.setupMiddleware({ post: { create: true, read: true } }),
+      { request: new Request('http://localhost') }
+    )
+    await run.result
+
+    expect(run.received.context.permissions).toBeDefined()
+    expect(run.received.context.__permix).toBeUndefined()
+    expect(base.get(run.received.context)).toBeNull()
+
+    custom.getOrThrow(run.received.context).check('post.create')
+    expect(customCheck).toHaveBeenCalledOnce()
+    expect(baseCheck).not.toHaveBeenCalled()
+  })
+
   describe('createSetupHandler', () => {
     it('returns a handler usable inside an app-owned server boundary', async () => {
       const permix = createPermix<PermissionsDefinition>()
@@ -287,6 +327,86 @@ describe('tanstack-start createPermix', () => {
       ).rejects.toThrow(PermixError)
     })
 
+    it('throws a 403 error so TanStack Start answers 403', async () => {
+      const permix = createPermix<PermissionsDefinition>()
+
+      await expect(
+        runServer(permix.checkMiddleware('post.create'), {
+          context: { [permix.key]: createInstance({ create: false }) },
+        }).result
+      ).rejects.toMatchObject({ name: 'PermixForbiddenError', status: 403 })
+    })
+
+    describe('response status', () => {
+      const serverFnMeta = { id: 'abc123', name: 'createPost', filename: '' }
+
+      afterEach(() => {
+        server.url = 'http://localhost/'
+        server.setResponseStatus.mockClear()
+      })
+
+      it('sets 403 on the HTTP call of the denied server function', async () => {
+        const permix = createPermix<PermissionsDefinition>()
+        server.url = 'http://localhost/_serverFn/abc123'
+
+        await expect(
+          runServer(permix.checkMiddleware('post.create'), {
+            context: { [permix.key]: createInstance({ create: false }) },
+            serverFnMeta,
+          }).result
+        ).rejects.toThrow(PermixForbiddenError)
+        expect(server.setResponseStatus).toHaveBeenCalledExactlyOnceWith(403)
+      })
+
+      it('leaves the status of a page that called the server function during SSR', async () => {
+        const permix = createPermix<PermissionsDefinition>()
+        server.url = 'http://localhost/posts/new'
+
+        await expect(
+          runServer(permix.checkMiddleware('post.create'), {
+            context: { [permix.key]: createInstance({ create: false }) },
+            serverFnMeta,
+          }).result
+        ).rejects.toThrow(PermixForbiddenError)
+        expect(server.setResponseStatus).not.toHaveBeenCalled()
+      })
+
+      it('leaves the status when the check passes or onForbidden throws its own error', async () => {
+        server.url = 'http://localhost/_serverFn/abc123'
+        const allowed = createPermix<PermissionsDefinition>()
+        await runServer(allowed.checkMiddleware('post.create'), {
+          context: { [allowed.key]: createInstance({ create: true }) },
+          serverFnMeta,
+        }).result
+
+        const custom = createPermix<PermissionsDefinition>({
+          onForbidden: () => {
+            throw new Error('custom')
+          },
+        })
+        await expect(
+          runServer(custom.checkMiddleware('post.create'), {
+            context: { [custom.key]: createInstance({ create: false }) },
+            serverFnMeta,
+          }).result
+        ).rejects.toThrow('custom')
+
+        expect(server.setResponseStatus).not.toHaveBeenCalled()
+      })
+    })
+
+    it('still throws when a custom onForbidden returns nothing', async () => {
+      const permix = createPermix<PermissionsDefinition>({
+        onForbidden: (() => undefined) as never,
+      })
+      const run = runServer(permix.checkMiddleware('post.create'), {
+        context: { [permix.key]: createInstance({ create: false }) },
+      })
+
+      await expect(run.result).rejects.toMatchObject({ status: 403 })
+      expect(run.next).not.toHaveBeenCalled()
+    })
+
     it('calls a custom onForbidden handler', async () => {
       const onForbidden = vi.fn(({ next }: { next: (...args: any[]) => any }) =>
         next()
@@ -305,6 +425,24 @@ describe('tanstack-start createPermix', () => {
         data: undefined,
       })
       expect(run.next).toHaveBeenCalledOnce()
+    })
+
+    it('is typed as a function middleware', () => {
+      const permix = createPermix<PermissionsDefinition>()
+      const middleware = permix.checkMiddleware('post.create')
+
+      expect(middleware.options.server).toBeTypeOf('function')
+      // The guard is already built: `.server()` is not exposed.
+      expectTypeOf(middleware).not.toHaveProperty('server')
+
+      // Type-only: these run TanStack Start's own constraints.
+      const typecheck = () => {
+        createStart(() => ({ functionMiddleware: [middleware] }))
+        createServerFn({ method: 'POST' })
+          .middleware([permix.checkMiddleware('post.read'), middleware])
+          .handler(() => ({ ok: true }))
+      }
+      expect(typecheck).toBeTypeOf('function')
     })
 
     it('throws PermixNotFoundError when setup did not run', async () => {

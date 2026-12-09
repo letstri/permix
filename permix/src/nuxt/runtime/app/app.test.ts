@@ -24,20 +24,28 @@ vi.mock('#imports', async () => {
     useNuxtApp: () => nuxt.app,
     useRequestEvent: () => nuxt.event,
     useRequestURL: () => nuxt.url,
-    useRuntimeConfig: () => ({
-      app: { baseURL: '/base/' },
-      public: { permix: { endpoint: '/_permix' } },
-    }),
+    useRuntimeConfig: () => ({ app: { baseURL: '/base/' } }),
     getRouteRules: () => nuxt.routeRules,
     navigateTo: (to: string) => ({ redirect: to }),
     showError: (error: unknown) => {
       nuxt.shownError = error
     },
-    abortNavigation: (error: unknown) => ({ aborted: error }),
+    // Like Nuxt: throws the error, and shows it right away when fatal.
+    abortNavigation: (error?: any) => {
+      if (!error) {
+        return false
+      }
+      if (error.fatal) {
+        nuxt.shownError = error
+      }
+      throw error
+    },
     createError: (input: object) =>
       Object.assign(new Error('Forbidden'), input),
   }
 })
+
+vi.mock('#permix/config', () => ({ endpoint: '/_permix' }))
 
 vi.mock('#permix/instances', async () => {
   const { definePermix } = await import('../../define')
@@ -149,6 +157,31 @@ describe('permix/nuxt app runtime', () => {
       expect(state.version.value).toBe(2)
     })
 
+    it('sets `error` when loading fails and clears it on the next load', async () => {
+      let fail = true
+      const state = createPermixAppState(async () => {
+        if (fail) {
+          throw new Error('offline')
+        }
+        return { userId: 'alice', beta: true }
+      })
+
+      await expect(state.refresh()).rejects.toThrow('offline')
+      expect(state.error.value).toMatchObject({ message: 'offline' })
+
+      fail = false
+      await state.refresh()
+      expect(state.error.value).toBeNull()
+      expect(state.instances.default.check('post.create')).toBe(true)
+    })
+
+    it('wraps a non-Error failure', () => {
+      const state = createPermixAppState(async () => null)
+      state.fail('nope')
+      expect(state.error.value).toBeInstanceOf(Error)
+      expect(state.error.value?.cause).toBe('nope')
+    })
+
     it('keeps the instances untouched when the rules throw', () => {
       const state = createPermixAppState(async () => null)
       state.apply({ userId: 'alice', beta: true })
@@ -166,7 +199,13 @@ describe('permix/nuxt app runtime', () => {
     function createEvent(context: unknown, routeRules?: object) {
       return {
         context: {
-          $permix: { context: vi.fn(async () => context) },
+          $permix: {
+            tryContext: vi.fn(
+              async (): Promise<{ context: unknown } | undefined> => ({
+                context,
+              })
+            ),
+          },
           _nitro: routeRules ? { routeRules } : undefined,
         },
       }
@@ -204,7 +243,7 @@ describe('permix/nuxt app runtime', () => {
         await setupOnServer(app, state, { event, path: '/', prerender: false })
 
         expect(app.payload.permix).toBeNull()
-        expect(event.context.$permix.context).not.toHaveBeenCalled()
+        expect(event.context.$permix.tryContext).not.toHaveBeenCalled()
         expect(state.shared).toBe(true)
         expect(app._permix.visible.value).toBe(false)
       }
@@ -213,16 +252,20 @@ describe('permix/nuxt app runtime', () => {
     it('fails closed instead of failing the page when the context throws', async () => {
       const { app } = createNuxtApp()
       const event = createEvent(null)
-      event.context.$permix.context.mockRejectedValueOnce(new Error('db down'))
-      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      // `tryContext()` logs the resolver's error and resolves `undefined`.
+      event.context.$permix.tryContext.mockResolvedValueOnce(undefined)
       const state = createPermixAppState(async () => null)
+      app._permix = state
 
       await expect(
         setupOnServer(app, state, { event, path: '/', prerender: false })
       ).resolves.toBeUndefined()
 
-      expect(error).toHaveBeenCalledOnce()
       expect(app.payload.permix).toBeNull()
+      expect(state.error.value).toBeInstanceOf(Error)
+      // Hidden until the browser retried, so the SSR markup matches.
+      expect(usePermix().error.value).toBeNull()
+      expect(usePermix().isReady.value).toBe(false)
       expect(state.shared).toBe(false)
       // A protected page gets a 403 on the server…
       await expect(
@@ -232,7 +275,6 @@ describe('permix/nuxt app runtime', () => {
           path: '/',
         })
       ).resolves.toMatchObject({ path: 'post.create' })
-      error.mockRestore()
     })
 
     it('fails closed when the rules throw for the context', async () => {
@@ -248,6 +290,8 @@ describe('permix/nuxt app runtime', () => {
 
       expect(app.payload.permix).toBeNull()
       expect(state.instances.default.isReady()).toBe(false)
+      expect(state.error.value).toBeInstanceOf(TypeError)
+      expect(error).toHaveBeenCalledOnce()
       await expect(state.resolved).resolves.toBeUndefined()
       error.mockRestore()
     })
@@ -295,6 +339,27 @@ describe('permix/nuxt app runtime', () => {
       callHook('app:suspense:resolve')
       await flush()
       expect(app._permix.visible.value).toBe(true)
+    })
+
+    it('denies and exposes `error` when the endpoint answers denied', async () => {
+      fetchMock.mockResolvedValueOnce({ denied: true })
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { app } = createNuxtApp({ permix: null })
+
+      await plugin.setup(app)
+      await flush()
+
+      const { check, isReady, error: loadError } = usePermix()
+      expect(isReady.value).toBe(true)
+      expect(loadError.value?.message).toMatch(/server failed to resolve/)
+      expect(check('post.create')).toBe(false)
+      expect(error).toHaveBeenCalledOnce()
+      error.mockRestore()
+
+      // A successful refresh clears it.
+      await refreshPermix()
+      expect(loadError.value).toBeNull()
+      expect(check('post.create')).toBe(true)
     })
 
     it('fetches the context in SPA mode', async () => {
@@ -386,6 +451,39 @@ describe('permix/nuxt app runtime', () => {
 
       expect(html).toBe('<!--[-->sign in to post<!--]-->')
     })
+
+    it('denies negated callback checks while `error` is set', async () => {
+      const { app } = createNuxtApp()
+      let fail = false
+      const state = createPermixAppState(async () => {
+        if (fail) {
+          throw new Error('offline')
+        }
+        return { userId: 'alice', beta: true }
+      })
+      app._permix = state
+      state.visible.value = true
+      await state.refresh()
+
+      const { check: typedCheck, error } = usePermix()
+      // The instance registry is generated per app; untyped here.
+      const check = typedCheck as (...args: unknown[]) => boolean
+      const notCreate = (c: (path: string) => boolean) => !c('post.create')
+      expect(check(notCreate)).toBe(false)
+
+      fail = true
+      await expect(refreshPermix()).rejects.toThrow('offline')
+
+      expect(error.value).toMatchObject({ message: 'offline' })
+      // The leaves are `false` now, so the negation alone would allow.
+      expect(
+        (state.instances.default.check as (...args: unknown[]) => boolean)(
+          notCreate
+        )
+      ).toBe(true)
+      expect(check(notCreate)).toBe(false)
+      expect(check('post.create')).toBe(false)
+    })
   })
 
   describe('PermixCheck', () => {
@@ -406,7 +504,11 @@ describe('permix/nuxt app runtime', () => {
         slots: { default: () => 'on', otherwise: () => 'off' },
       })
 
-      expect(() => render()).toThrow()
+      // `beta.enabled` is not a path of `default`: denied, never thrown.
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      expect(render()).toBe('off')
+      expect(warn).toHaveBeenCalledOnce()
+      warn.mockRestore()
       props.instance = 'flags'
       expect(render()).toBe('on')
     })
@@ -434,10 +536,14 @@ describe('permix/nuxt app runtime', () => {
       ).resolves.toBeUndefined()
     })
 
-    it('aborts with 403 when a check fails', async () => {
+    it('aborts with a fatal 403 when a check fails', async () => {
       setup({ userId: null, beta: false })
-      const result = await middleware({ meta: { permix: 'post.create' } })
-      expect(result.aborted).toMatchObject({ statusCode: 403 })
+      // Fatal, so Nuxt shows the error page on client-side navigation too
+      // instead of silently cancelling it.
+      await expect(
+        middleware({ meta: { permix: 'post.create' } })
+      ).rejects.toMatchObject({ statusCode: 403, fatal: true })
+      expect(nuxt.shownError).toMatchObject({ statusCode: 403 })
     })
 
     it('checks named instances and redirects when asked', async () => {
@@ -458,8 +564,9 @@ describe('permix/nuxt app runtime', () => {
       nuxt.app._permix = state
       void state.refresh().catch(() => {})
 
-      const result = await middleware({ meta: { permix: 'post.create' } })
-      expect(result.aborted).toMatchObject({ statusCode: 403 })
+      await expect(
+        middleware({ meta: { permix: 'post.create' } })
+      ).rejects.toMatchObject({ statusCode: 403 })
     })
   })
 
@@ -611,9 +718,7 @@ describe('permix/nuxt app runtime', () => {
       const result = middleware({ path: '/', meta: { permix: 'post.create' } })
       responses[0]?.({ userId: null, beta: false })
 
-      await expect(result).resolves.toMatchObject({
-        aborted: { statusCode: 403 },
-      })
+      await expect(result).rejects.toMatchObject({ statusCode: 403 })
     })
 
     it('keeps the page when it is still allowed', async () => {

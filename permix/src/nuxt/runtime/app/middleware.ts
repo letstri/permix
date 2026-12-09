@@ -26,7 +26,9 @@ export default defineNuxtRouteMiddleware(async (to: any) => {
     return navigateTo(denied.redirect)
   }
 
+  // `fatal`: Nuxt's router only shows the error page for a fatal error on
+  // client-side navigation; a non-fatal one just cancels it silently.
   return abortNavigation(
-    createError({ statusCode: 403, statusMessage: 'Forbidden' })
+    createError({ statusCode: 403, statusMessage: 'Forbidden', fatal: true })
   )
 })

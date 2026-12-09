@@ -25,13 +25,18 @@ export interface PermixAppState {
    * were never set up deny every check.
    */
   resolved: Promise<void>
-  /** Set up every instance from a context. */
+  /**
+   * Why the latest load failed (resolving or fetching the context, or running
+   * the rules with it). `null` after a successful load.
+   */
+  error: ShallowRef<Error | null>
+  /** Set up every instance from a context and clear `error`. */
   apply: (context: unknown) => void
   /**
    * Finish loading without a context: every check denies, including the
-   * instances a previous context had set up.
+   * instances a previous context had set up. Sets `error`.
    */
-  fail: () => void
+  fail: (error: unknown) => void
   /**
    * Re-fetch the context from the server, e.g. after login or logout. When a
    * newer refresh starts meanwhile, settles with that one instead.
@@ -92,6 +97,7 @@ export function createPermixAppState(
     shared: false,
     resolved,
     version,
+    error: shallowRef(null),
     apply(context) {
       // Run every `rules()` before touching an instance: when one throws, no
       // instance is left on a mix of the old and the new context.
@@ -101,11 +107,18 @@ export function createPermixAppState(
       for (const [name, value] of rules) {
         instances[name].setup(value)
       }
+      state.error.value = null
       version.value++
       triggerRef(version)
       markResolved()
     },
-    fail() {
+    fail(error) {
+      state.error.value =
+        error instanceof Error
+          ? error
+          : new Error('[permix] Loading the permission context failed.', {
+              cause: error,
+            })
       if (version.value > 0) {
         // A previous context (e.g. the user before logout) must not survive.
         for (const permix of Object.values(instances)) {
@@ -126,7 +139,7 @@ export function createPermixAppState(
           }
         } catch (error) {
           if (id === latestRefresh) {
-            state.fail()
+            state.fail(error)
             throw error
           }
         }

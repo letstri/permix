@@ -1,4 +1,4 @@
-import { getContext, onDestroy, setContext } from 'svelte'
+import { getContext, onDestroy, setContext, untrack } from 'svelte'
 
 import type { Definition, Permix, Rules } from '../core'
 import { PermixNotReadyError } from '../core'
@@ -18,11 +18,26 @@ const PERMIX_CONTEXT_KEY = Symbol('svelte-permix')
  *
  * @link https://permix.letstri.dev/docs/integrations/svelte
  */
-export function providePermix<T extends Definition>(permix: Permix<T>): void {
+export function providePermix<T extends Definition>(
+  source: Permix<T> | (() => Permix<T>)
+): void {
+  const getPermix = typeof source === 'function' ? source : () => source
+  let permix = $state.raw(getPermix())
   let snapshot = $state.raw(permix.getSnapshot())
 
+  const listen = (instance: Permix<T>) =>
+    instance.subscribe(() => {
+      snapshot = instance.getSnapshot()
+    })
+
+  // Subscribe right away (not in an effect) so a `<PermixHydrate>` below sees
+  // its `hydrate()` reflected before its children render.
+  let unsubscribe = listen(permix)
+
   setContext<PermixContext<T>>(PERMIX_CONTEXT_KEY, {
-    permix,
+    get permix() {
+      return permix
+    },
     get isReady() {
       return snapshot.isReady
     },
@@ -31,11 +46,25 @@ export function providePermix<T extends Definition>(permix: Permix<T>): void {
     },
   })
 
-  onDestroy(
-    permix.subscribe(() => {
-      snapshot = permix.getSnapshot()
+  if (typeof source === 'function') {
+    // Follow a swapped instance (e.g. per user or tenant).
+    $effect.pre(() => {
+      const next = source()
+      untrack(() => {
+        if (next === permix) {
+          return
+        }
+        unsubscribe()
+        permix = next
+        snapshot = next.getSnapshot()
+        unsubscribe = listen(next)
+      })
     })
-  )
+  }
+
+  onDestroy(() => {
+    unsubscribe()
+  })
 }
 
 export function usePermixContext<T extends Definition>(): PermixContext<T> {

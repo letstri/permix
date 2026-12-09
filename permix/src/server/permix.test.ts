@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { ValidateDefinition } from '../core'
 import { PermixNotFoundError } from '../core'
+import type { ServerPermix } from './permix'
 import { createPermix } from './permix'
 
 interface Post {
@@ -380,5 +381,78 @@ describe('key exposure', () => {
   it('should expose a symbol key when using default', () => {
     const permix = createPermix<PermissionsDefinition>()
     expect(permix.key).toBeTypeOf('symbol')
+  })
+})
+
+describe('onForbidden fallback', () => {
+  const denied = {
+    post: { create: false, read: false, update: false },
+    user: { delete: false },
+  }
+
+  it('should send the default 403 when onForbidden returns nothing', async () => {
+    const log = vi.fn()
+    const permix = createPermix<PermissionsDefinition>({
+      onForbidden: ({ path }) => {
+        log(path)
+      },
+    })
+    const req = createMockRequest()
+    const next = createMockNext()
+
+    await permix.setupMiddleware(denied)(req, next)
+    next.mockClear()
+    const res = await permix.checkMiddleware('post.create')(req, next)
+
+    expect(log).toHaveBeenCalledWith('post.create')
+    expect(res.status).toBe(403)
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it('should let the request through when onForbidden returns next()', async () => {
+    const permix = createPermix<PermissionsDefinition>({
+      onForbidden: ({ next }) => next(),
+    })
+    const req = createMockRequest()
+    const next = createMockNext(new Response('passed'))
+
+    await permix.setupMiddleware(denied)(req, next)
+    const res = await permix.checkMiddleware('post.create')(req, next)
+
+    await expect(res.text()).resolves.toBe('passed')
+  })
+})
+
+describe('contextKey that cannot be stored', () => {
+  it('should throw a PermixError for a getter-only Request property', async () => {
+    const permix = createPermix<PermissionsDefinition>().contextKey('url')
+
+    await expect(
+      permix.setupMiddleware({
+        post: { create: true, read: true, update: true },
+        user: { delete: true },
+      })(createMockRequest(), createMockNext())
+    ).rejects.toThrow(/contextKey/)
+  })
+})
+
+describe('contextKey typing', () => {
+  it('should keep the factory type and allow chaining', () => {
+    const permix: ServerPermix<PermissionsDefinition> =
+      createPermix<PermissionsDefinition>().contextKey('a').contextKey('b')
+
+    expect(permix.key).toBe('b')
+  })
+
+  it('should return a new independent factory', () => {
+    const base = createPermix<PermissionsDefinition>()
+    const a = base.contextKey('a')
+    const b = base.contextKey('b')
+
+    expect(a).not.toBe(b)
+    expect(a).not.toBe(base)
+    expect(a.key).toBe('a')
+    expect(b.key).toBe('b')
+    expect(base.key).toBeTypeOf('symbol')
   })
 })

@@ -68,6 +68,10 @@ describe('better-auth createRoleRules', () => {
     expect(roleRules('superuser')).toStrictEqual(none)
   })
 
+  it('splits comma-separated array items, like parseRoleList', () => {
+    expect(roleRules(['owner,member'])).toStrictEqual(roleRules('owner,member'))
+  })
+
   it('uses defaultRole for empty role values, like the admin plugin', () => {
     const rules = createRoleRules(
       ac,
@@ -83,6 +87,10 @@ describe('better-auth createRoleRules', () => {
     expect(rules('admin')).toStrictEqual(roleRules('admin'))
     // A non-empty unknown role is not replaced by the default.
     expect(rules('superuser')).toStrictEqual(none)
+    expect(rules([])).toStrictEqual(roleRules('member'))
+    // Separator-only values are not empty for Better Auth either.
+    expect(rules(',')).toStrictEqual(none)
+    expect(rules(' ')).toStrictEqual(none)
   })
 
   it('denies roles without usable statements instead of throwing', () => {

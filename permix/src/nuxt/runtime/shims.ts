@@ -28,6 +28,7 @@ declare module '#imports' {
   export const createError: (input: {
     statusCode: number
     statusMessage?: string
+    fatal?: boolean
   }) => Error
 
   export const defineNitroPlugin: <T>(plugin: T) => T
@@ -44,6 +45,10 @@ declare module '#permix/instances' {
     string,
     { rules: (context: any) => Record<string, any> }
   >
+}
+
+declare module '#permix/config' {
+  export const endpoint: string
 }
 
 declare module '#permix/server' {

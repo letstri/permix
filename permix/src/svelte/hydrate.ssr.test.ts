@@ -17,4 +17,16 @@ describe('permix svelte ssr', () => {
     expect(html(false)).toContain('<div data-testid="create">false</div>')
     expect(permix.getRules()).toBeNull()
   })
+
+  it('renders `state` even when the provider instance is set up', () => {
+    const permix = createPermix<{ post: ['create', 'read'] }>({
+      post: { create: false, read: false },
+    })
+
+    const { body } = render(HydrateApp, {
+      props: { permix, state: { post: { create: true, read: false } } },
+    })
+
+    expect(body).toContain('<div data-testid="create">true</div>')
+  })
 })

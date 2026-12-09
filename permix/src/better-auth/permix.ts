@@ -79,18 +79,28 @@ export type RoleValue<Name extends string = string> =
   | null
   | undefined
 
+/**
+ * Split role values the way Better Auth's `parseRoleList` does: strings and
+ * array items alike are split on commas, then trimmed.
+ */
 function parseRoles(value: unknown): string[] {
-  const list: unknown[] =
-    typeof value === 'string'
-      ? value.split(',')
-      : Array.isArray(value)
-        ? value
-        : []
+  const list: unknown[] = Array.isArray(value) ? value : [value]
 
   return list
     .filter((role): role is string => typeof role === 'string')
+    .flatMap((role) => role.split(','))
     .map((role) => role.trim())
     .filter(Boolean)
+}
+
+/** Values for which Better Auth's admin plugin falls back to `defaultRole`. */
+function isEmptyRole(value: unknown): boolean {
+  return (
+    value === null ||
+    value === undefined ||
+    value === '' ||
+    (Array.isArray(value) && value.length === 0)
+  )
 }
 
 /**
@@ -141,7 +151,9 @@ export function createRoleRules<
   return (value) => {
     const names = parseRoles(value)
 
-    if (names.length === 0 && options.defaultRole !== undefined) {
+    // Only a missing role gets the default: a malformed one such as `','`
+    // matches no role, as in Better Auth.
+    if (isEmptyRole(value) && options.defaultRole !== undefined) {
       names.push(options.defaultRole)
     }
 
