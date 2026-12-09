@@ -15,65 +15,44 @@ import type { PermixAppState } from './state'
 import { getInstance, usePermixAppState } from './state'
 
 export interface UsePermixReturn<N extends PermixInstanceName> {
-  /**
-   * Reactive check. Returns `false` until the permission context is loaded
-   * (`isReady` is `false`), never throws.
-   */
+  /** Reactive check; `false` until `isReady`, never throws. */
   check: Permix<PermixDefinitionOf<N>>['check']
-  /**
-   * Whether loading the permission context finished, successfully or not.
-   * Check `error` to tell them apart.
-   */
+  /** Context load finished (success or failure; see `error`). */
   isReady: ComputedRef<boolean>
   /**
-   * Why loading the permission context failed (the server's
-   * `server/permix.ts` threw, the endpoint was unreachable, or the rules
-   * threw), `null` otherwise. Every check denies while it is set. Cleared by
-   * a successful `refreshPermix()`. Stays `null` until `isReady`.
+   * Load failure (`server/permix.ts` threw, endpoint unreachable, or rules
+   * threw), else `null`. All checks deny while set. Cleared by a successful
+   * `refreshPermix()`. `null` until `isReady`.
    */
   error: ComputedRef<Error | null>
-  /** The core instance for this Nuxt app (per request during SSR). */
+  /** Core instance for this Nuxt app (per request during SSR). */
   permix: Permix<PermixDefinitionOf<N>>
 }
 
-/**
- * A check that re-renders on load and refresh, and denies until the context
- * is visible.
- */
+/** Re-renders on load/refresh; denies until the context is visible. */
 export function checkReactive(
   state: PermixAppState,
   permix: Permix<Definition>,
   args: unknown[]
 ): boolean {
-  // Reading `version` re-renders templates on load and on refresh.
+  // Reading `version` re-renders on load/refresh.
   if (state.version.value === 0 || !state.visible.value || !permix.isReady()) {
     return false
   }
-  // A failed load leaves every leaf `false`, but a negated callback
-  // (`c => !c('post.create')`) would still pass: deny before evaluating.
+  // Failed load: leaves are `false` but `c => !c('post.create')` would pass, so deny.
   if (state.error.value) {
     return false
   }
   try {
     return (permix.check as (...args: unknown[]) => boolean)(...args)
   } catch (error) {
-    // Keep the "never throws" contract: an unknown path (e.g. a typo in a
-    // `<PermixCheck path>`) or a throwing rule denies instead of breaking the
-    // render.
+    // Never throw: unknown path (e.g. `<PermixCheck path>` typo) or throwing rule denies.
     console.warn('[permix] Check failed, denying.', error)
     return false
   }
 }
 
-/**
- * Check permissions of a `shared/permix` instance in components.
- *
- * @example
- * ```ts
- * const { check } = usePermix()
- * const flags = usePermix('flags')
- * ```
- */
+/** Check permissions of a `shared/permix` instance in components. */
 export function usePermix<N extends PermixInstanceName = 'default'>(
   name?: N
 ): UsePermixReturn<N> {
@@ -81,7 +60,7 @@ export function usePermix<N extends PermixInstanceName = 'default'>(
   const permix = getInstance(state, name ?? 'default')
 
   const isReady = computed(() => state.visible.value)
-  // Gated like `isReady`, so the first client render matches the server's.
+  // Gated like `isReady` so first client render matches SSR.
   const error = computed(() => (state.visible.value ? state.error.value : null))
 
   const check = ((...args: unknown[]) =>
@@ -89,8 +68,7 @@ export function usePermix<N extends PermixInstanceName = 'default'>(
     PermixDefinitionOf<N>
   >['check']
 
-  // Through `unknown`: relating two `Permix<…>` types makes TypeScript expand
-  // their `check` argument unions.
+  // Via `unknown`: relating two `Permix<…>` types expands `check` arg unions.
   return {
     check,
     isReady,
@@ -100,11 +78,9 @@ export function usePermix<N extends PermixInstanceName = 'default'>(
 }
 
 /**
- * Re-fetch the permission context, e.g. after login or logout, then re-check
- * the current page's `definePageMeta({ permix })` rule. When loading fails,
- * every check denies, the page is still re-checked, and the error is rethrown.
- *
- * Does nothing during SSR: the server context belongs to the request.
+ * Re-fetch context (e.g. after login/logout), then re-check the page's
+ * `definePageMeta({ permix })` rule. On failure: checks deny, page still
+ * re-checked, error rethrown. No-op during SSR (context is per request).
  */
 export async function refreshPermix(): Promise<void> {
   if (import.meta.server) {
@@ -121,7 +97,7 @@ export async function refreshPermix(): Promise<void> {
     failure = { error }
   }
 
-  // Another refresh may have started meanwhile: check its context.
+  // A newer refresh may have started: wait for it.
   await state.settled()
 
   const value = nuxtApp.$router?.currentRoute.value.meta?.permix

@@ -56,7 +56,7 @@ export function createHooks<
     if (!list) {
       return
     }
-    // Copy so a hook can unsubscribe while this call is still iterating.
+    // Copy: hooks may unsubscribe mid-iteration.
     // eslint-disable-next-line unicorn/no-useless-spread
     for (const fn of [...list]) {
       fn(...args)

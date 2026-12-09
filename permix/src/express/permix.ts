@@ -19,10 +19,7 @@ export interface MiddlewareContext extends SetupContext {
 }
 
 export interface PermixOptions<D extends Definition> {
-  /**
-   * Called when a `checkMiddleware` denies the request. Defaults to a 403 JSON
-   * response of `{ error: 'Forbidden' }`.
-   */
+  /** Called on denial. Default: 403 `{ error: 'Forbidden' }`. */
   onForbidden?: (
     params: CheckContext<D> & MiddlewareContext
   ) => MaybePromise<void>
@@ -104,29 +101,8 @@ function buildPermix<D extends Definition>(
 }
 
 /**
- * Create a middleware factory that wires Permix into Express routes.
- *
- * `.contextKey('name')` returns a new factory with a custom request key
- * (the default is a unique `Symbol('permix')` per factory).
- *
- * @example
- * ```ts
- * import express from 'express'
- * import { createPermix } from 'permix/express'
- *
- * const permix = createPermix<{
- *   post: ['create', 'read']
- * }>()
- *
- * const app = express()
- * app.use(permix.setupMiddleware(({ req }) => ({
- *   post: { create: !!req.user, read: true },
- * })))
- *
- * app.get('/posts', permix.checkMiddleware('post.read'), (req, res) => {
- *   res.json({ ok: true })
- * })
- * ```
+ * Express middleware factory. Request key defaults to a unique
+ * `Symbol('permix')` per factory (see `.contextKey()`).
  *
  * @link https://permix.letstri.dev/docs/integrations/express
  */
@@ -149,10 +125,8 @@ export type ExpressPermix<D extends Definition> = ReturnType<
   typeof buildPermix<D>
 > & {
   /**
-   * Return a new, independent factory (same options) that stores the
-   * request-scoped instance under `newKey`. This factory keeps its own key.
-   * Hooks are not shared between the two, so call `.contextKey()` first and
-   * register hooks on the factory it returns.
+   * New independent factory (same options) storing the instance under
+   * `newKey`. Hooks aren't shared: register them on the returned factory.
    */
   contextKey: (newKey: string | symbol) => ExpressPermix<D>
 }

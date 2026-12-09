@@ -4,7 +4,7 @@ description: Check permissions in Express routes
 icon: RiTerminalLine
 ---
 
-`permix/express` sets up a Permix instance for each request and checks permissions with route middleware.
+`permix/express` creates a Permix instance per request and checks permissions with route middleware. Example: [examples/express](https://github.com/letstri/permix/tree/main/examples/express).
 
 ## Setup
 
@@ -41,7 +41,7 @@ app.get('/posts', permix.checkMiddleware('post.read'), (req, res) => {
 })
 ```
 
-The setup callback receives `req` and `res`; Permix calls `next()` itself once the rules resolve, and passes a thrown or rejected callback to `next(err)`. `setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work in the setup callback.
+The setup callback receives `req` and `res`. Permix calls `next()` once the rules resolve, or `next(err)` if the callback throws or rejects. If `setupMiddleware` has not run, `checkMiddleware` passes a `PermixNotFoundError` to `next(err)`, so Express's error handler answers it. `checkMiddleware` takes [`check`](/docs/guide/check)'s arguments; `get(req)`, `getOrThrow(req)`, `getRules(req)` and `.contextKey()` follow the [shared adapter API](/docs/integrations/custom#server-integration).
 
 ## Check in a handler
 
@@ -58,18 +58,6 @@ app.put('/posts/:id', async (req, res) => {
 })
 ```
 
-`get(req)` returns `null` when `setupMiddleware` has not run; `getOrThrow(req)` throws `PermixNotFoundError` instead. `getRules(req)` returns the request's rules, or `null`.
-
-## Request key
-
-The instance is stored on `req` under a unique `Symbol('permix')` per factory, and `permix.key` returns the key. `.contextKey('name')` returns a new, independent factory that uses a string key instead; the original keeps its own key. Hooks don't carry over, so call `.contextKey()` first and register hooks on the factory it returns:
-
-```ts
-const permix = createPermix<Definition>().contextKey('permix')
-```
-
-When `setupMiddleware` has not run for the request, `checkMiddleware` calls `next(err)` with a `PermixNotFoundError`, so Express's error handler answers it.
-
 ## Forbidden response
 
 A denied `checkMiddleware` responds with `403` and `{ error: 'Forbidden' }`. Pass `onForbidden` to change it:
@@ -82,12 +70,4 @@ const permix = createPermix<Definition>({
 })
 ```
 
-The handler receives `req`, `res`, `next`, the checked `path` (`null` for callback checks) and its `data`. Permix never calls `next()` after a denial, so the route never runs, and your `onForbidden` must send the response: if it doesn't, the request hangs until the client times out.
-
-## Hooks
-
-Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` fires on every check, and `hookOnce` fires for the first request only. See [Events](/docs/guide/events).
-
-## Example
-
-Full example: [examples/express](https://github.com/letstri/permix/tree/main/examples/express).
+The handler receives `req`, `res`, `next`, the checked `path` and its `data`. Permix never calls `next()` after a denial, so the route never runs; `onForbidden` must send the response, or the request hangs until the client times out.

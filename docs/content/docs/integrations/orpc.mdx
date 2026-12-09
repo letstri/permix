@@ -43,15 +43,7 @@ const router = {
 }
 ```
 
-`checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work with `setupContext`. The middleware around `setupContext` can be async.
-
-## Context key
-
-`.contextKey('name')` returns a new factory that stores the instance under that key, and its literal type is inferred. Without it, the key is `'permix'`. The original factory is left unchanged, so one base factory can produce several independent ones.
-
-The new factory keeps the options passed to `createPermix`, such as `onForbidden`, but not hooks registered on the original. Call `.contextKey()` first, then register hooks on the factory it returns.
-
-To type a variable holding a custom-key factory, pass the key to `OrpcPermix`:
+`setupContext` returns `{ [key]: instance }` to merge into the context and can run in async middleware. `checkMiddleware` takes [`check`](/docs/guide/check)'s arguments. The context key defaults to `'permix'`; `.contextKey('name')` returns a new, independent factory with that key (literal type inferred), as in the [shared adapter API](/docs/integrations/custom#server-integration). To type a custom-key factory variable, pass the key to `OrpcPermix`:
 
 ```ts
 import type { OrpcPermix } from 'permix/orpc'
@@ -80,11 +72,11 @@ const router = {
 }
 ```
 
-`permix.getRules(context)` returns the request's rules from the context, or `null` when `setupContext` has not run.
+`permix.getRules(context)` returns the rules, or `null` when `setupContext` has not run.
 
 ## Forbidden response
 
-A denied `checkMiddleware` throws an `ORPCError` with code `FORBIDDEN`. Pass `onForbidden` to throw your own error. Pass your context type as the second type argument to type `context` (and your meta type as the third to type `procedure` meta):
+A denied `checkMiddleware` throws an `ORPCError` with code `FORBIDDEN`. Pass `onForbidden` to throw your own error. The second type argument types `context`; the third types `procedure` meta:
 
 ```ts
 const permix = createPermix<Definition, Context>({
@@ -100,11 +92,7 @@ The handler receives:
 
 - `path`: the checked permission, such as `'post.read'` (`null` for callback checks), and its `data`.
 - `procedurePath`: the oRPC procedure path, such as `['posts', 'create']`.
-- `context`, `input`, `procedure`, `signal`, `lastEventId` and `errors` from oRPC's middleware options. Without a context type argument, `context` is `Record<string, unknown>`. With one, `checkMiddleware` only type-checks on procedures whose context provides it.
-- `next`: oRPC's `next()`. To let the request through anyway, return its result.
+- `context`, `input`, `procedure`, `signal`, `lastEventId` and `errors` from oRPC's middleware options. Without a context type argument, `context` is `Record<string, unknown>`; with one, `checkMiddleware` type-checks only on procedures whose context provides it.
+- `next`: oRPC's `next()`. Return its result to let the request through anyway.
 
-Any other return value, including `undefined`, makes Permix throw the default `FORBIDDEN` error. Returning anything but the result of `next()` is also a type error.
-
-## Hooks
-
-Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` fires on every check, and `hookOnce` fires for the first request only. See [Events](/docs/guide/events).
+Any other return value, including `undefined`, is a type error and makes Permix throw the default `FORBIDDEN` error.

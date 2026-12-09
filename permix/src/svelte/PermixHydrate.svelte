@@ -5,13 +5,11 @@ import { onMount, untrack } from 'svelte'
 import { createPermix } from '../core'
 import { providePermix, usePermixContext } from './context.svelte.js'
 
-// Not bound as `state`: that name would turn `$state` into a store read.
+// Not `state`: that name turns `$state` into a store read.
 const { state: dehydrated, children }: { state: DehydratedState<any>, children: Snippet } = $props()
 
-// During SSR, hydrate a render-local instance so concurrent requests never
-// share state through a module-level instance.
-// Require a provider on the server too, so a missing one fails during SSR
-// instead of only in the browser.
+// SSR: render-local instance so concurrent requests never share state.
+// Provider required on the server too, so a missing one fails in SSR.
 const context = usePermixContext()
 
 let mounted = $state(false)
@@ -23,11 +21,8 @@ if (typeof window === 'undefined') {
   providePermix(local)
 }
 else {
-  // Hydrate before children render, and again whenever `state` changes until
-  // `setup()` runs: then `setup()` owns the rules, and a new `state` would only
-  // replace its function rules with dehydrated booleans.
-  // Track both `state` and the provider's instance, so a swapped instance is
-  // hydrated even when `state` is unchanged.
+  // Hydrate before children render and on `state` or provider-instance change,
+  // until `setup()` runs (then its function rules win over booleans).
   $effect.pre(() => {
     const next = dehydrated
     const permix = context.permix
@@ -38,11 +33,9 @@ else {
     })
   })
 
-  // The server always renders `state` (it can't know what the browser set
-  // up), so when the instance is already set up, the first render still uses
-  // `state` from a render-local instance to match the server markup, and the
-  // provider's instance stays untouched. Once mounted, the subtree switches
-  // to the provider's instance and its `setup()` rules.
+  // SSR always renders `state`. If already set up, the first render uses a
+  // local `state` instance to match SSR markup (provider untouched), then
+  // switches to the provider on mount.
   if (context.permix.isReady()) {
     const local = createPermix<any>()
     // svelte-ignore state_referenced_locally

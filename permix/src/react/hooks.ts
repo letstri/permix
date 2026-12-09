@@ -7,9 +7,8 @@ export interface PermixContext<T extends Definition> {
 }
 
 /**
- * Anything that carries a Permix definition type: a core instance, or an
- * adapter helper such as `createPermix()` from `permix/react-router` or
- * `permix/next`. Only its type is used.
+ * Type-only source of a definition: a core instance or an adapter helper
+ * (e.g. `createPermix()` from `permix/react-router` or `permix/next`).
  */
 export type PermixTypeSource<T extends Definition> =
   | Pick<Permix<T>, 'getRules' | 'check'>
@@ -30,24 +29,18 @@ export function usePermixContext() {
 }
 
 /**
- * Access Permix check and readiness state inside a React component.
- *
- * Checks run against the instance from the nearest `<PermixProvider>` (or
- * `<PermixHydrate>` during SSR); the `permix` argument only types the result.
- * Pass the definition as a type argument instead when you have no instance or
- * helper to import, e.g. a server-only one: `usePermix<Definition>()`.
- *
+ * `check` and `isReady` in a React component. Checks use the nearest
+ * `<PermixProvider>` (or `<PermixHydrate>` in SSR); `permix` only types the
+ * result. Without an importable instance: `usePermix<Definition>()`.
  * @link https://permix.letstri.dev/docs/integrations/react
  */
-// `T` defaults to `never` so that `usePermix()` with neither an argument nor a
-// type argument rejects every path instead of accepting any string.
+// `T` defaults to `never`: untyped `usePermix()` rejects every path.
 export function usePermix<T extends Definition = never>(
   _permix?: PermixTypeSource<T>
 ) {
   const { permix: instance } = usePermixContext() as PermixContext<T>
 
-  // `hydrate()` notifies while `PermixHydrate` renders; defer to avoid
-  // updating this component during another component's render.
+  // `hydrate()` notifies during `PermixHydrate` render: defer to avoid cross-component updates.
   const subscribe = React.useCallback(
     (onChange: () => void) =>
       instance.subscribe(() => {
@@ -56,16 +49,14 @@ export function usePermix<T extends Definition = never>(
     [instance]
   )
 
-  // Read the snapshot on every render instead of a provider copy, so a
-  // `PermixHydrate` above this component applies in the same pass (incl. SSR).
+  // Read per render (not a provider copy) so a parent `PermixHydrate` applies in the same pass (incl. SSR).
   const snapshot = React.useSyncExternalStore(
     subscribe,
     instance.getSnapshot,
     instance.getSnapshot
   )
 
-  // `check` reads the instance when called, so a handler that runs right after
-  // `setup()` doesn't wait for the re-render; `snapshot` only changes its identity.
+  // `check` reads the instance live (handlers right after `setup()` needn't wait); `snapshot` only changes identity.
   const check: Permix<T>['check'] = React.useMemo(
     () =>
       (...args) =>

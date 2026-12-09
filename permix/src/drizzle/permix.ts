@@ -5,9 +5,7 @@ import type { Permix as PermixCore } from '../core'
 import { createPermix as createPermixCore } from '../core'
 import { PermixInvalidActionsError } from './errors'
 
-/**
- * The default CRUD action set used when no `actions` are provided.
- */
+/** Default actions when `actions` is omitted. */
 export const DEFAULT_DRIZZLE_ACTIONS = [
   'create',
   'read',
@@ -17,16 +15,13 @@ export const DEFAULT_DRIZZLE_ACTIONS = [
 
 export type DefaultDrizzleAction = (typeof DEFAULT_DRIZZLE_ACTIONS)[number]
 
-/**
- * Keys of `S` that Drizzle v1 recognises as schema entries (tables and views).
- * Relations, enums, helpers, and other non-entity exports are filtered out.
- */
+/** Keys of `S` Drizzle v1 treats as tables/views; other exports are dropped. */
 export type DrizzleTableKeys<S extends Record<string, unknown>> =
   keyof ExtractTablesFromSchema<S> & string
 
 /**
- * Permix {@link import('../core/definitions').Definition} derived from a
- * Drizzle schema, assigning the same `actions` tuple to every table/view.
+ * {@link import('../core/definitions').Definition} from a Drizzle schema: same
+ * `actions` for every table/view.
  */
 export type DrizzleDefinition<
   S extends Record<string, unknown>,
@@ -37,65 +32,30 @@ export type DrizzleDefinition<
 
 export interface CreateDrizzlePermixOptions<Actions extends readonly string[]> {
   /**
-   * Override the actions generated for every table. Pass an `as const` tuple
-   * to preserve literal types.
-   *
+   * Actions for every table; pass `as const` to keep literal types.
    * @default ['create', 'read', 'update', 'delete']
    */
   actions?: Actions
 }
 
-/**
- * Extends the core Permix API with Drizzle-specific metadata.
- */
+/** Core Permix plus Drizzle metadata. */
 export interface DrizzlePermix<
   S extends Record<string, unknown>,
   Actions extends readonly string[],
 > extends PermixCore<DrizzleDefinition<S, Actions>> {
-  /**
-   * The list of action names that were generated for every table.
-   */
+  /** Actions generated for every table. */
   readonly actions: Actions
 
-  /**
-   * The list of table (and view) names detected in the supplied schema.
-   */
+  /** Table and view names found in the schema. */
   readonly tables: DrizzleTableKeys<S>[]
 }
 
 /**
- * Create a type-safe Permix instance whose permission tree mirrors a Drizzle
- * **v1** schema. Every exported table (and view) becomes a top-level entity
- * with the same set of actions (CRUD by default).
- *
- * Internally uses Drizzle v1's official `extractTablesFromSchema` helper, so
- * `defineRelations(...)` objects, plain helpers, and other non-entity exports
- * are skipped automatically — pass `import * as schema` as-is.
- *
- * If you're still on Drizzle v0 (`drizzle-orm@<1`), import from
- * `permix/drizzle/legacy` instead.
- *
- * @example
- * ```ts
- * import * as schema from './schema'
- * import { createPermix } from 'permix/drizzle'
- *
- * const permix = createPermix(schema)
- *
- * permix.setup({
- *   users: { create: true, read: true, update: false, delete: false },
- *   posts: { create: true, read: true, update: true, delete: false },
- * })
- *
- * permix.check('users.read') // true
- * ```
- *
- * @example Customising actions
- * ```ts
- * const permix = createPermix(schema, {
- *   actions: ['view', 'edit'] as const,
- * })
- * ```
+ * Permix instance mirroring a Drizzle **v1** schema: each table/view is an
+ * entity with the same actions (CRUD by default). Uses
+ * `extractTablesFromSchema`, so `defineRelations(...)` and other non-entity
+ * exports are skipped; pass `import * as schema` as-is. Drizzle v0
+ * (`drizzle-orm@<1`): use `permix/drizzle/legacy`.
  */
 export function createPermix<
   S extends Record<string, unknown>,
@@ -122,7 +82,7 @@ export function createPermix<
   return Object.assign(permix, { actions, tables })
 }
 
-/** Return type of {@link createPermix}. */
+/** {@link createPermix} return type. */
 export type DrizzlePermixInstance<
   S extends Record<string, unknown>,
   Actions extends readonly string[] = readonly DefaultDrizzleAction[],

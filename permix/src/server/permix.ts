@@ -8,15 +8,15 @@ import type { MaybePromise } from '../utils'
 export type NextFunction = () => MaybePromise<Response>
 
 /**
- * Fetch middleware compatible with [srvx](https://srvx.h3.dev/guide/middleware)
- * and other web-standard server handlers.
+ * Fetch middleware for [srvx](https://srvx.h3.dev/guide/middleware) and other
+ * web-standard servers.
  */
 export type Middleware = (
   req: Request,
   next: NextFunction
 ) => MaybePromise<Response>
 
-/** What a `setupMiddleware` callback receives. */
+/** `setupMiddleware` callback argument. */
 export interface SetupContext {
   req: Request
 }
@@ -27,9 +27,8 @@ export interface MiddlewareContext extends SetupContext {
 
 export interface PermixOptions<D extends Definition> {
   /**
-   * Called when a `checkMiddleware` denies the request. Defaults to a 403 JSON
-   * response of `{ error: 'Forbidden' }`, which is also sent when this
-   * returns anything other than a `Response`.
+   * Called on denial. Default (also used if it returns a non-`Response`):
+   * 403 `{ error: 'Forbidden' }`.
    */
   onForbidden?: (
     params: CheckContext<D> & MiddlewareContext
@@ -52,7 +51,7 @@ function buildPermix<D extends Definition>(
   ): Middleware {
     return async (req, next) => {
       const instance = await adapter.setup(callbackOrRules, { req })
-      // Getter-only `Request` properties (`url`, `headers`, …) reject the set.
+      // Fails for getter-only `Request` keys (`url`, `headers`, …).
       if (!Reflect.set(req, key, instance)) {
         throw new PermixError(
           `Cannot store the instance on the request under "${String(key)}". Pick a different contextKey.`
@@ -69,7 +68,7 @@ function buildPermix<D extends Definition>(
         return await next()
       }
 
-      // `handled` guarantees a `Response`: anything else got the fallback.
+      // `handled` ensures a `Response`; anything else got the fallback.
       return (await adapter.forbid(
         args,
         { req, next },
@@ -95,34 +94,9 @@ function buildPermix<D extends Definition>(
 }
 
 /**
- * Create a middleware factory that wires Permix into fetch-style request handlers.
- *
- * Middleware follows the web-standard `(req, next) => Response` pattern used by
- * [srvx](https://github.com/h3js/srvx) and similar runtimes.
- *
- * `.contextKey('name')` returns a new factory with a custom request key
- * (the default is a unique `Symbol('permix')` per factory).
- *
- * @example
- * ```ts
- * import { serve } from 'srvx'
- * import { createPermix } from 'permix/server'
- *
- * const permix = createPermix<Def>()
- *
- * serve({
- *   middleware: [
- *     permix.setupMiddleware(({ req }) => ({
- *       post: { create: true, read: true, update: false, delete: false },
- *     })),
- *   ],
- *   fetch(req) {
- *     return permix.checkMiddleware('post.create')(req, () =>
- *       Response.json({ ok: true }),
- *     )
- *   },
- * })
- * ```
+ * Middleware factory for web-standard `(req, next) => Response` handlers
+ * ([srvx](https://github.com/h3js/srvx) etc.). Request key defaults to a
+ * unique `Symbol('permix')` per factory (see `.contextKey()`).
  *
  * @link https://permix.letstri.dev/docs/integrations/server
  */
@@ -145,10 +119,8 @@ export type ServerPermix<D extends Definition> = ReturnType<
   typeof buildPermix<D>
 > & {
   /**
-   * Return a new, independent factory (same options) that stores the
-   * request-scoped instance under `newKey`. This factory keeps its own key.
-   * Hooks are not shared between the two, so call `.contextKey()` first and
-   * register hooks on the factory it returns.
+   * New independent factory (same options) storing the instance under
+   * `newKey`. Hooks aren't shared: register them on the returned factory.
    */
   contextKey: (newKey: string | symbol) => ServerPermix<D>
 }

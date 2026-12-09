@@ -14,30 +14,14 @@ permix.check('post.~all') // every action under post
 permix.check('~any') // any action in the tree
 ```
 
-## Data-based rules
-
-A function rule receives the data you pass to `check`. If you omit the data, the rule gets `undefined`.
-
-```ts
-permix.setup({
-  post: {
-    update: (post) => post?.authorId === currentUserId,
-    read: true,
-  },
-})
-
-permix.check('post.update', { id: '1', authorId: 'user-1' })
-```
-
 ## `~all` and `~any`
 
-`~all` is `true` when every action in the subtree is allowed, `~any` when at least one is. Prefix them with a path to scope the subtree, or use them alone for the whole tree.
+`~all` is `true` when every action in the subtree is allowed, `~any` when at least one is. Prefix a path to scope them; alone, they cover the whole tree.
 
 <Callout>
-  `~all` and `~any` call function rules without data, and a thrown error counts
-  as `false`. So `post.~all` is `false` whenever the subtree holds a rule that
-  needs an entity. An empty subtree gives `true` for `~all` and `false` for
-  `~any`.
+  `~all` and `~any` call function rules without data; a thrown error counts as
+  `false`. So `post.~all` is `false` if the subtree holds a rule that needs an
+  entity. An empty subtree gives `true` for `~all`, `false` for `~any`.
 </Callout>
 
 ## Type safety
@@ -65,4 +49,4 @@ permix.check('invalid-entity.create')
 | `PermixRuleNotDefinedError` | `check()` targets a path missing from the current rules, or deeper than the rules tree (rules `{ post: true }` with `check('post.create')`). |
 | `PermixNotFoundError` | A [server integration](/docs/integrations/server)'s `getOrThrow()` or check middleware runs on a request where the setup middleware did not. |
 
-After `hydrate()`, boolean rules are checkable right away, even while `isReady()` is `false`. To wait for rules set up asynchronously, use [`isReadyAsync()`](/docs/guide/ready).
+After `hydrate()`, boolean rules are checkable even while `isReady()` is `false`. To wait for async setup, use [`isReadyAsync()`](/docs/guide/ready).

@@ -9,10 +9,7 @@ export interface PermixContext<T extends Definition> {
   rules: Rules<T> | null
 }
 
-/**
- * Anything that carries a Permix definition type: a core instance, or an
- * adapter helper exposing `$inferDefinition`. Only its type is used.
- */
+/** Type-only source of a definition: a core instance or a `$inferDefinition` helper. */
 export type PermixTypeSource<T extends Definition> =
   | Pick<Permix<T>, 'getRules' | 'check'>
   | { readonly $inferDefinition: T }
@@ -32,17 +29,12 @@ export function usePermixContext() {
 }
 
 /**
- * Access Permix check and readiness state inside a Solid component.
- *
- * Checks run against the instance from the nearest `<PermixProvider>` (or
- * `<PermixHydrate>` during SSR); the `permix` argument only types the result.
- * Pass the definition as a type argument instead when you have no instance or
- * helper to import, e.g. a server-only one: `usePermix<Definition>()`.
- *
+ * `check` and `isReady` in a Solid component. Checks use the nearest
+ * `<PermixProvider>` (or `<PermixHydrate>` in SSR); `permix` only types the
+ * result. Without an importable instance: `usePermix<Definition>()`.
  * @link https://permix.letstri.dev/docs/integrations/solid
  */
-// `T` defaults to `never` so that `usePermix()` with neither an argument nor a
-// type argument rejects every path instead of accepting any string.
+// `T` defaults to `never`: untyped `usePermix()` rejects every path.
 export function usePermix<T extends Definition = never>(
   _permix?: PermixTypeSource<T>
 ) {

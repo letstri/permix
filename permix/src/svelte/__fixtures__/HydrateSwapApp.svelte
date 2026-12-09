@@ -13,7 +13,7 @@ const { first, second, dehydrated }: {
   dehydrated: DehydratedState<D>
 } = $props()
 
-// Swap the provider's instance without touching `dehydrated`.
+// Swap provider instance, keep `dehydrated`.
 // svelte-ignore state_referenced_locally
 let permix = $state.raw(first)
 </script>

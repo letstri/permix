@@ -21,25 +21,19 @@ export interface MiddlewareContext {
 
 export interface SetupOptions {
   /**
-   * Lifecycle hook that resolves the rules. Defaults to `'onRequest'`.
-   *
-   * - `'onRequest'`: earliest; runs before route-level `onRequest` hooks
-   *   (such as `onRequest: [app.authenticate]`), so auth must be app-level.
-   * - `'preValidation'`: runs after every `onRequest` hook (app- and
-   *   route-level) and has the parsed `request.body`.
-   * - `'preHandler'`: latest; also has the parsed `request.body`. Runs before
-   *   route-level `preHandler` hooks such as `checkMiddleware`, but in
-   *   registration order with app-level ones: add a `checkMiddleware` via
-   *   `addHook('preHandler', …)` only after registering this plugin.
+   * Hook that resolves the rules. Default `'onRequest'`.
+   * - `'onRequest'`: before route-level `onRequest` hooks (e.g.
+   *   `[app.authenticate]`), so auth must be app-level.
+   * - `'preValidation'`: after all `onRequest` hooks; has parsed `request.body`.
+   * - `'preHandler'`: has parsed `request.body`; before route-level
+   *   `preHandler`s, but in registration order with app-level ones, so
+   *   `addHook('preHandler', checkMiddleware…)` only after this plugin.
    */
   hook?: 'onRequest' | 'preValidation' | 'preHandler'
 }
 
 export interface PermixOptions<D extends Definition> {
-  /**
-   * Called when a `checkMiddleware` denies the request. Defaults to a 403 JSON
-   * response of `{ error: 'Forbidden' }`.
-   */
+  /** Called on denial. Default: 403 `{ error: 'Forbidden' }`. */
   onForbidden?: (
     params: CheckContext<D> & MiddlewareContext
   ) => MaybePromise<void>
@@ -72,8 +66,7 @@ function buildPermix<D extends Definition>(
       async (fastify) => {
         fastify.decorateRequest(key, null)
 
-        // The three hooks share the `(request, reply)` signature; the cast
-        // only picks one `addHook` overload for the union.
+        // Same signature for all three hooks; cast just picks an overload.
         fastify.addHook(
           hook as 'onRequest',
           async (request: FastifyRequest, reply: FastifyReply) => {
@@ -85,7 +78,7 @@ function buildPermix<D extends Definition>(
         )
       },
       {
-        // `request.getDecorator`/`setDecorator` landed in Fastify 5.3.
+        // `request.getDecorator`/`setDecorator` need Fastify 5.3.
         fastify: '>=5.3.0',
         name: pluginName,
       }
@@ -96,8 +89,8 @@ function buildPermix<D extends Definition>(
     (...args) =>
     async (request, reply) => {
       if (!adapter.getOrThrow(request).check(...args)) {
-        // `reply.sent` stays `false` while async `onSend` hooks are pending, so
-        // record whether `onForbidden` responded instead of trusting it.
+        // `reply.sent` stays `false` while async `onSend` hooks are pending,
+        // so track whether `onForbidden` responded.
         let responded = false
         const { onForbidden } = options
         await adapter.forbid(
@@ -127,14 +120,13 @@ function buildPermix<D extends Definition>(
             fallback: ({ reply }) => {
               reply.status(403).send({ error: 'Forbidden' })
             },
-            // Without `onForbidden` the fallback already sent the 403; while an
-            // async `onSend` is pending `reply.sent` is still `false`, so
-            // checking it would send a second response.
+            // No `onForbidden`: the fallback already sent 403; checking
+            // `reply.sent` (false during async `onSend`) would send twice.
             handled: () => !onForbidden || responded || reply.sent,
           }
         )
-        // Returning the reply makes Fastify wait for the response instead of
-        // running the route handler (it would while `onSend` hooks are async).
+        // Returning the reply stops Fastify running the handler while async
+        // `onSend` hooks are pending.
         return reply
       }
     }
@@ -149,29 +141,8 @@ function buildPermix<D extends Definition>(
 }
 
 /**
- * Create a plugin factory that wires Permix into Fastify routes.
- *
- * `.contextKey('name')` returns a new factory with a custom request decorator
- * key (the default is a unique `Symbol('permix')` per factory).
- *
- * @example
- * ```ts
- * import Fastify from 'fastify'
- * import { createPermix } from 'permix/fastify'
- *
- * const permix = createPermix<{
- *   post: ['create', 'read']
- * }>()
- *
- * const app = Fastify()
- * await app.register(permix.setupMiddleware(({ request }) => ({
- *   post: { create: !!request.user, read: true },
- * })))
- *
- * app.get('/posts', {
- *   preHandler: permix.checkMiddleware('post.read'),
- * }, (request, reply) => reply.send({ ok: true }))
- * ```
+ * Fastify plugin factory. Request decorator key defaults to a unique
+ * `Symbol('permix')` per factory (see `.contextKey()`).
  *
  * @link https://permix.letstri.dev/docs/integrations/fastify
  */
@@ -194,10 +165,8 @@ export type FastifyPermix<D extends Definition> = ReturnType<
   typeof buildPermix<D>
 > & {
   /**
-   * Return a new, independent factory (same options) that stores the
-   * request-scoped instance under `newKey`. This factory keeps its own key.
-   * Hooks are not shared between the two, so call `.contextKey()` first and
-   * register hooks on the factory it returns.
+   * New independent factory (same options) storing the instance under
+   * `newKey`. Hooks aren't shared: register them on the returned factory.
    */
   contextKey: (newKey: string | symbol) => FastifyPermix<D>
 }

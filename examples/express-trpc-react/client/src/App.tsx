@@ -12,11 +12,11 @@ export default function App() {
   const { check, isReady } = usePermissions()
   const [users, setUsers] = useState<RouterOutput['userList']>([])
 
-  // `check()` throws until `setup()` runs, so only call it once Permix is ready
+  // `check()` throws until `setup()` runs
   const canReadUser = isReady && check('user.read')
 
   useEffect(() => {
-    // Imagine this is a request from the server that gets the user from the request
+    // Stand-in for fetching the user from the server
     const user = {
       role: 'user' as const,
     }

@@ -6,7 +6,6 @@ interface Post {
   published: boolean
 }
 
-// Create the permix instance
 export const permix = createPermix<{
   post: ['create', { name: 'edit'; type: Post }, 'delete']
 }>()

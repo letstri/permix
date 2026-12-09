@@ -24,7 +24,7 @@ function App() {
       <hr />
       My user is {user?.id ?? '...'}
       <hr />
-      {/* `check()` and `<Check>` throw until `setup()` runs, so wait for `isReady` */}
+      {/* `check()`/`<Check>` throw until `setup()`: wait for `isReady` */}
       {isReady &&
         posts.map((post) => (
           <div key={post.id}>

@@ -1,12 +1,12 @@
 # Agent guide (Permix repository)
 
-This repo is the **Permix** monorepo (library v4, docs site, examples). Most agents here are **maintainers** working on the package, docs, or examples.
+**Permix** monorepo: library v4, docs site, examples. Most agents here are **maintainers** (package, docs, examples).
 
 ## Consumer skills (for app developers)
 
-Skills for teams **using** Permix ship in the published npm package at [`permix/skills/`](permix/skills/README.md). Repo-root [`skills/permix`](skills/permix) is a symlink alias (same pattern as [redux-toolkit/skills](https://github.com/reduxjs/redux-toolkit/tree/master/skills)) so CI and GitHub resolve skills from the monorepo root. Consumers copy them from `node_modules/permix/skills/`.
+Skills for teams **using** Permix ship in the npm package at [`permix/skills/`](permix/skills/README.md); consumers copy from `node_modules/permix/skills/`. Repo-root [`skills/permix`](skills/permix) = symlink alias (pattern from [redux-toolkit/skills](https://github.com/reduxjs/redux-toolkit/tree/master/skills)) so CI and GitHub resolve skills from monorepo root.
 
-When you change public API behavior, docs examples, or integration patterns, keep `permix/skills/` aligned with `docs/content/docs/` and `examples/`, and bump `library_version` in SKILL frontmatter on release.
+Changing public API behavior, docs examples or integration patterns → keep `permix/skills/` aligned with `docs/content/docs/` and `examples/`. On release, bump `library_version` in SKILL frontmatter.
 
 ## Repository layout
 
@@ -15,14 +15,14 @@ When you change public API behavior, docs examples, or integration patterns, kee
 | `permix/` | Published npm package (`permix`); build inside this folder |
 | `permix/src/core/` | Core API (`createPermix`, `setup`, `check`, `template`, `merge`, events) |
 | `permix/src/<framework>/` | Adapters (`react`, `vue`, `express`, `trpc`, `next`, …) |
-| `docs/` | Documentation site (Fumadocs + TanStack Start) |
-| `docs/content/docs/` | MDX documentation pages |
+| `docs/` | Docs site (Fumadocs + TanStack Start) |
+| `docs/content/docs/` | MDX doc pages |
 | `docs/src/routes/` | App routes; homepage code samples in `docs/src/routes/-code/` |
-| `examples/` | Runnable sample apps — reference when validating integrations |
+| `examples/` | Runnable sample apps; reference when validating integrations |
 | `permix/skills/` | Agent skills shipped in the npm package |
 | `skills/permix` | Symlink → `permix/skills/` for monorepo-root discovery and CI |
 
-Docs site: https://permix.letstri.dev — machine-readable exports: `/llms.txt` and `/llms-full.txt` on the docs app.
+Docs site: https://permix.letstri.dev; machine-readable `/llms.txt`, `/llms-full.txt`.
 
 ## Maintainer commands
 
@@ -39,10 +39,10 @@ cd docs && pnpm dev          # http://localhost:3000
 cd docs && pnpm check-types  # fumadocs-mdx + tsc for docs only
 ```
 
-Do not commit unless the user asks.
+Don't commit unless the user asks.
 
 ## Commits and releases
 
-Commit messages and PR titles follow [Conventional Commits](https://www.conventionalcommits.org) (`feat(react): …`, `fix: …`, `docs: …`, `chore: release v4.6.0`). The husky `commit-msg` hook and the Conventional Commits workflow enforce this with commitlint.
+Commit messages and PR titles: [Conventional Commits](https://www.conventionalcommits.org) (`feat(react): …`, `fix: …`, `docs: …`, `chore: release v4.6.0`), enforced by commitlint via husky `commit-msg` hook and the Conventional Commits workflow.
 
-GitHub release notes are generated from these messages: the `Build and publish` workflow tags `v<version>` after `npm publish` and runs changelogithub, which lists `feat`, `fix` and `perf` commits since the previous tag. Use `!` (`feat!: …`) for breaking changes so they get their own section.
+GitHub release notes come from these messages: `Build and publish` workflow tags `v<version>` after `npm publish`, then changelogithub lists `feat`, `fix`, `perf` commits since previous tag. Breaking changes → `!` (`feat!: …`) for their own section.

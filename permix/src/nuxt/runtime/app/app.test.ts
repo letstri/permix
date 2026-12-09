@@ -30,7 +30,7 @@ vi.mock('#imports', async () => {
     showError: (error: unknown) => {
       nuxt.shownError = error
     },
-    // Like Nuxt: throws the error, and shows it right away when fatal.
+    // Like Nuxt: throws, and shows it immediately when fatal.
     abortNavigation: (error?: any) => {
       if (!error) {
         return false
@@ -252,7 +252,7 @@ describe('permix/nuxt app runtime', () => {
     it('fails closed instead of failing the page when the context throws', async () => {
       const { app } = createNuxtApp()
       const event = createEvent(null)
-      // `tryContext()` logs the resolver's error and resolves `undefined`.
+      // `tryContext()` logs the error and resolves `undefined`.
       event.context.$permix.tryContext.mockResolvedValueOnce(undefined)
       const state = createPermixAppState(async () => null)
       app._permix = state
@@ -263,7 +263,7 @@ describe('permix/nuxt app runtime', () => {
 
       expect(app.payload.permix).toBeNull()
       expect(state.error.value).toBeInstanceOf(Error)
-      // Hidden until the browser retried, so the SSR markup matches.
+      // Hidden until the browser retries, so SSR markup matches.
       expect(usePermix().error.value).toBeNull()
       expect(usePermix().isReady.value).toBe(false)
       expect(state.shared).toBe(false)
@@ -466,7 +466,7 @@ describe('permix/nuxt app runtime', () => {
       await state.refresh()
 
       const { check: typedCheck, error } = usePermix()
-      // The instance registry is generated per app; untyped here.
+      // Instance registry is generated per app; untyped here.
       const check = typedCheck as (...args: unknown[]) => boolean
       const notCreate = (c: (path: string) => boolean) => !c('post.create')
       expect(check(notCreate)).toBe(false)
@@ -475,7 +475,7 @@ describe('permix/nuxt app runtime', () => {
       await expect(refreshPermix()).rejects.toThrow('offline')
 
       expect(error.value).toMatchObject({ message: 'offline' })
-      // The leaves are `false` now, so the negation alone would allow.
+      // Leaves are `false`, so negation alone would allow.
       expect(
         (state.instances.default.check as (...args: unknown[]) => boolean)(
           notCreate
@@ -538,8 +538,7 @@ describe('permix/nuxt app runtime', () => {
 
     it('aborts with a fatal 403 when a check fails', async () => {
       setup({ userId: null, beta: false })
-      // Fatal, so Nuxt shows the error page on client-side navigation too
-      // instead of silently cancelling it.
+      // Fatal: Nuxt shows the error page on client navigation instead of silently cancelling.
       await expect(
         middleware({ meta: { permix: 'post.create' } })
       ).rejects.toMatchObject({ statusCode: 403, fatal: true })
@@ -695,7 +694,7 @@ describe('permix/nuxt app runtime', () => {
       responses[0]?.({ userId: 'alice', beta: false })
       await flush()
 
-      // The first response is stale: nothing is decided yet.
+      // First response is stale: nothing decided yet.
       expect(nuxt.shownError).toBeUndefined()
 
       responses[1]?.({ userId: null, beta: false })

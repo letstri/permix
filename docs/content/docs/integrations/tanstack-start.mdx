@@ -4,14 +4,15 @@ description: Per-request permissions for TanStack Start server functions, routes
 icon: RiRouteLine
 ---
 
-`permix/tanstack-start` creates a per-request Permix instance in middleware and stores it on the [server request context](https://tanstack.com/start/latest/docs/framework/react/guide/middleware), where server functions and server routes read it. A second, core instance on the router context serves `beforeLoad`, loaders and components.
+`permix/tanstack-start` creates a per-request Permix instance in middleware and stores it on the [server request context](https://tanstack.com/start/latest/docs/framework/react/guide/middleware), read by server functions and server routes. A second, core instance on the router context serves `beforeLoad`, loaders and components. Example: [examples/tanstack-start](https://github.com/letstri/permix/tree/main/examples/tanstack-start).
 
 ## Setup
 
-Define the permissions once and share the type between server and client:
+Define the permissions and the rules once. `rulesFor` must stay pure: the server and the browser both import it (see [Router context](#router-context)).
 
 ```ts title="src/lib/permix.ts"
-import type { ValidateDefinition } from 'permix'
+import type { Rules, ValidateDefinition } from 'permix'
+import type { Session } from './auth'
 import { createPermix } from 'permix/tanstack-start'
 
 interface Post {
@@ -29,34 +30,40 @@ export type PermissionsDefinition = ValidateDefinition<{
 }>
 
 export const permix = createPermix<PermissionsDefinition>()
+
+export function rulesFor(
+  session: Session | null
+): Rules<PermissionsDefinition> {
+  return {
+    post: {
+      create: !!session,
+      read: true,
+      update: (post) => !!session && post?.authorId === session.userId,
+      delete: session?.role === 'admin',
+    },
+  }
+}
 ```
 
-Register `setupMiddleware()` as a global request middleware. It builds a fresh instance for every request from the rules you return:
+The helper also has `template()` ([Templates](/docs/guide/template)) and per-request `hook`/`hookOnce` ([Events](/docs/guide/events#server-adapters-and-nextjs)).
+
+Register `setupMiddleware()` as global request middleware. It builds a fresh instance per request from the rules you return (or pass static rules):
 
 ```ts title="src/start.ts"
 import { createStart } from '@tanstack/react-start'
 import { getSession } from './lib/auth'
-import { permix } from './lib/permix'
+import { permix, rulesFor } from './lib/permix'
 
 export const startInstance = createStart(() => ({
   requestMiddleware: [
-    permix.setupMiddleware(async ({ request }) => {
-      const session = await getSession(request)
-
-      return {
-        post: {
-          create: !!session,
-          read: true,
-          update: (post) => !!session && post?.authorId === session.userId,
-          delete: session?.role === 'admin',
-        },
-      }
-    }),
+    permix.setupMiddleware(async ({ request }) =>
+      rulesFor(await getSession(request))
+    ),
   ],
 }))
 ```
 
-To protect only some routes, add `setupMiddleware()` to a server route's `middleware` array instead. That only covers the route's own server handlers: server function calls (`/_serverFn/...`) and server functions called during SSR don't see it. To set up a single server function, attach both middlewares to it:
+Added to a server route's `middleware` array instead, it covers only that route's own server handlers, not server function calls (`/_serverFn/...`) or server functions called during SSR. For a single server function, attach both middlewares:
 
 ```ts
 export const updatePost = createServerFn({ method: 'POST' })
@@ -69,7 +76,7 @@ export const updatePost = createServerFn({ method: 'POST' })
   })
 ```
 
-The instance is stored under `'__permix'`. `.contextKey('permissions')` returns a new helper that uses that key and leaves the original unchanged. It keeps the options passed to `createPermix`, but not hooks registered on the original, so call `.contextKey()` first and register hooks on the helper it returns:
+The instance is stored under `'__permix'` (read it from `permix.key`). `.contextKey('permissions')` returns a new helper using that key; the original is unchanged. It keeps the `createPermix` options but not hooks registered on the original, so call `.contextKey()` first and register hooks on its result:
 
 ```ts title="src/lib/permix.ts"
 export const permix =
@@ -78,28 +85,19 @@ export const permix =
 
 ### Server-only imports in the setup callback
 
-TanStack Start strips server code from the client bundle only where it sees `createMiddleware().server(...)` in your own source. `setupMiddleware()` makes that call inside Permix, so anything the callback imports stays in the client graph. An auth library, a database client or a `node:` builtin then fails in the browser with errors like `Buffer is not defined` or `Module "events" has been externalized for browser compatibility`.
+TanStack Start strips server code from the client bundle only where it sees `createMiddleware().server(...)` in your own source. `setupMiddleware()` makes that call inside Permix, so whatever the callback imports stays in the client graph. An auth library, database client or `node:` builtin then fails in the browser with errors like `Buffer is not defined` or `Module "events" has been externalized for browser compatibility`.
 
-In that case, write the `.server()` boundary yourself and pass `createSetupHandler()`, which takes the same rules or callback:
+Write the `.server()` boundary yourself and pass `createSetupHandler()`, which takes the same rules or callback:
 
 ```ts title="src/start.ts"
 import { createMiddleware, createStart } from '@tanstack/react-start'
 import { auth } from './lib/auth'
-import { permix } from './lib/permix'
+import { permix, rulesFor } from './lib/permix'
 
 const permixMiddleware = createMiddleware().server(
-  permix.createSetupHandler(async ({ request }) => {
-    const session = await auth.api.getSession({ headers: request.headers })
-
-    return {
-      post: {
-        create: !!session,
-        read: true,
-        update: (post) => !!session && post?.authorId === session.userId,
-        delete: session?.role === 'admin',
-      },
-    }
-  })
+  permix.createSetupHandler(async ({ request }) =>
+    rulesFor(await auth.api.getSession({ headers: request.headers }))
+  )
 )
 
 export const startInstance = createStart(() => ({
@@ -107,11 +105,11 @@ export const startInstance = createStart(() => ({
 }))
 ```
 
-`checkMiddleware()` does not need this: it never closes over your setup imports.
+`checkMiddleware()` doesn't need this: it never closes over your setup imports.
 
 ## Check on the server
 
-Guard a server function with `checkMiddleware()`, or read the instance with `getOrThrow(context)` to check against entity data. `checkMiddleware()` returns a function middleware, so it also works as global server function middleware in `createStart({ functionMiddleware: [...] })`:
+Guard a server function with `checkMiddleware()`, or check against entity data with `getOrThrow(context)`. `checkMiddleware()` returns function middleware, so it also works globally in `createStart({ functionMiddleware: [...] })`:
 
 ```ts title="src/server/posts.ts"
 import { notFound } from '@tanstack/react-router'
@@ -138,11 +136,11 @@ export const getPostPageData = createServerFn()
   })
 ```
 
-`getOrThrow` throws [`PermixNotFoundError`](/docs/guide/instance) when setup didn't run; `get(context)` returns `null` instead. Both only work with the server request context of server functions and server routes. `beforeLoad` and `loader` receive the router context instead, covered [below](#router-context).
+`getOrThrow` throws [`PermixNotFoundError`](/docs/guide/check#errors) when setup didn't run; `get(context)` returns `null` instead, and `getRules(context)` returns the request's rules. They take only the server request context of server functions and server routes; `beforeLoad` and `loader` get the [router context](#router-context).
 
 ## Forbidden response
 
-By default, a denied `checkMiddleware()` throws `PermixForbiddenError` (with `status: 403`) and sets the server function's HTTP response status to `403`. Pass `onForbidden` to throw something else, such as a redirect:
+A denied `checkMiddleware()` throws `PermixForbiddenError` (`status: 403`) and sets the server function's HTTP status to `403`. Pass `onForbidden` to throw something else, such as a redirect:
 
 ```ts
 import { redirect } from '@tanstack/react-router'
@@ -154,15 +152,11 @@ export const permix = createPermix<PermissionsDefinition>({
 })
 ```
 
-The handler receives `path` (`null` for callback checks), `data` and the middleware's `next`. If it returns nothing, Permix still throws `PermixForbiddenError`, so the server function never runs.
-
-## Hooks
-
-Register hooks on the helper with `permix.hook()`; they fire for every request's instance (`setup` and `ready` once per request, `check` on every check), and `hookOnce` fires for the first request only. See the [Events guide](/docs/guide/events).
+The handler receives `path` (`null` for callback checks), `data` and the middleware's `next`. If it returns nothing, Permix still throws `PermixForbiddenError` and the server function never runs.
 
 ## Router context
 
-`beforeLoad` and `loader` run on both server and client and only see the [router context](https://tanstack.com/router/latest/docs/framework/react/guide/router-context). Create a core instance in `getRouter()`, which runs once per request on the server and once per tab in the browser:
+`beforeLoad` and `loader` run on server and client and see only the [router context](https://tanstack.com/router/latest/docs/framework/react/guide/router-context). Create a core instance in `getRouter()`, which runs once per request on the server and once per tab in the browser. Pass it at runtime: typing the context alone leaves `context.permix` `undefined`.
 
 ```tsx title="src/router.tsx"
 import type { PermissionsDefinition } from './lib/permix'
@@ -178,31 +172,7 @@ export function getRouter() {
 }
 ```
 
-Pass the instance at runtime as shown: typing the context alone leaves `context.permix` `undefined`.
-
-Hydrated rules are booleans, so the browser needs the rules themselves to keep function rules like `post.update` working. Build them from the session in one pure helper that both sides import:
-
-```ts title="src/lib/permix.ts"
-import type { Rules } from 'permix'
-import type { Session } from './auth'
-
-export function rulesFor(
-  session: Session | null
-): Rules<PermissionsDefinition> {
-  return {
-    post: {
-      create: !!session,
-      read: true,
-      update: (post) => !!session && post?.authorId === session.userId,
-      delete: session?.role === 'admin',
-    },
-  }
-}
-```
-
-Use it in `src/start.ts` too, `permix.setupMiddleware(async ({ request }) => rulesFor(await getSession(request)))`, so the server and the browser never disagree.
-
-Then dehydrate the request's rules in a server function, since only the server has the request-scoped instance, and return the session that produced them:
+Only the server has the request-scoped instance, so dehydrate in a server function. Hydrated rules are booleans, so also return the session: the browser rebuilds function rules like `post.update` with `rulesFor`. Return only what `rulesFor` reads (here `userId` and `role`), never tokens.
 
 ```ts title="src/lib/permix.server.ts"
 import { createServerFn } from '@tanstack/react-start'
@@ -216,9 +186,7 @@ export const getPermixState = createServerFn().handler(async ({ context }) => ({
 }))
 ```
 
-The session is sent to the browser, so return only what `rulesFor` reads (here `userId` and `role`), never tokens.
-
-Hydrate the router instance in the root `beforeLoad`, which runs before every child `beforeLoad` and `loader` on the server and on client navigations. On the first client load, the router restores the SSR `beforeLoad` result without running it again, so `PermixHydrate` hydrates the browser instance from the returned `state`. Pass the same instance to `PermixProvider`:
+Hydrate the router instance in the root `beforeLoad`, which runs before every child `beforeLoad` and `loader`, on the server and on client navigations. On the first client load the router restores the SSR `beforeLoad` result without rerunning it, so `PermixHydrate` hydrates the browser instance from the returned `state`. Pass the same instance to `PermixProvider`:
 
 ```tsx title="src/routes/__root.tsx"
 import type { Permix } from 'permix'
@@ -237,12 +205,10 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   beforeLoad: async ({ abortController, context, preload }) => {
     const { state, session } = await getPermixState()
 
-    // Hover preloads run beforeLoad too: don't replace the rules in use. Nor
-    // when a newer navigation superseded this one during the await: its older
-    // session would overwrite the newer rules.
+    // Skip hover preloads (they'd replace the rules in use) and navigations
+    // superseded during the await (their older session would win).
     if (!preload && !abortController.signal.aborted) {
       context.permix.hydrate(state)
-      // hydrate() turns function rules into booleans; restore them
       context.permix.setup(rulesFor(session))
     }
 
@@ -254,9 +220,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 function RootComponent() {
   const { permix, state, session } = Route.useRouteContext()
 
-  // On the first client load, restore the function rules PermixHydrate can't.
-  // Later navigations set up in beforeLoad; PermixHydrate then ignores the
-  // new `state`, because rules from `setup()` win once the instance is ready.
+  // First client load: restore the function rules PermixHydrate can't. Once
+  // ready, PermixHydrate ignores new `state`; later navigations set up in beforeLoad.
   useLayoutEffect(() => {
     permix.setup(rulesFor(session))
   }, [permix, session])
@@ -271,7 +236,7 @@ function RootComponent() {
 }
 ```
 
-Hydrated rules are plain booleans and do not mark the instance ready, and every `permix.hydrate()` call overwrites rules from an earlier `setup()`. That is why `beforeLoad` runs `setup()` right after it; drop both `setup()` calls if you only need the hydrated booleans. `PermixHydrate` is different: it only hydrates while the instance is not ready, so it never replaces rules from `setup()`. See the [Hydration guide](/docs/guide/hydration).
+`permix.hydrate()` replaces earlier rules and doesn't mark the instance ready, hence `setup()` right after it in `beforeLoad`. Drop both `setup()` calls if hydrated booleans suffice. See the [Hydration guide](/docs/guide/hydration).
 
 ## Check in `beforeLoad` and loaders
 
@@ -293,11 +258,9 @@ export const Route = createFileRoute('/dashboard')({
   `getOrThrow(context).check()` on the server.
 </Callout>
 
-A data-dependent rule like `post.update` collapses to its no-data result after hydration, so check it in a server function or `setup()` the full rules on the client. `check()` throws [`PermixNotReadyError`](/docs/guide/instance) if the root `beforeLoad` was skipped and the instance was never hydrated or set up.
+`check()` throws [`PermixNotReadyError`](/docs/guide/check#errors) if the root `beforeLoad` was skipped and the instance was never hydrated or set up.
 
 ## Use on the client
-
-Read the instance off the router context:
 
 ```tsx title="src/lib/use-permix.ts"
 import { useRouteContext } from '@tanstack/react-router'
@@ -311,35 +274,3 @@ export function usePermix() {
 ```
 
 For the `Check` component, see [React](/docs/integrations/react#check-component).
-
-## Two instances
-
-|  | Server request context | Router context |
-| --- | --- | --- |
-| Created by | `setupMiddleware()` | `getRouter()` |
-| Read with | `permix.get(context)` / `getOrThrow(context)` | `context.permix` |
-| Available in | server functions, server routes | `beforeLoad`, `loader`, components |
-| Rules | full, including functions | hydrated booleans until you `setup()` on the client |
-| Trust | enforcement | UX only |
-
-## API
-
-`createPermix<D>({ onForbidden? })` returns:
-
-| Method | Description |
-| --- | --- |
-| `setupMiddleware(rules \| ({ request }) => rules)` | Request middleware that creates the per-request instance. |
-| `createSetupHandler(rules \| ({ request }) => rules)` | The handler behind `setupMiddleware`, for your own `createMiddleware().server()`. See [server-only imports](#server-only-imports-in-the-setup-callback). |
-| `checkMiddleware(...args)` | Function middleware that checks a permission before the handler. |
-| `get(context)` | The request's core [`Permix`](/docs/guide/instance) instance, or `null`. |
-| `getOrThrow(context)` | Like `get`, but throws `PermixNotFoundError`. |
-| `getRules(context)` | The request's rules, or `null`. |
-| `dehydrate(context)` | Serialize the request's rules for hydration. |
-| `template(rules)` | Create a reusable rule set; see [Templates](/docs/guide/template). |
-| `hook(name, fn)` / `hookOnce(name, fn)` | Listen to `setup`, `ready` or `check` on every request, or the first one only. |
-| `contextKey(key)` | A new helper that stores the instance under `key`. The original keeps its key. |
-| `key` | The current context key. |
-
-## Example
-
-See the [TanStack Start example](https://github.com/letstri/permix/tree/main/examples/tanstack-start).

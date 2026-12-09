@@ -22,13 +22,9 @@ const PERMIX_CONTEXT_KEY = Symbol('vue-permix') as InjectionKey<
 >
 
 /**
- * Provide the Permix context for `source` (an instance, or a getter that may
- * return a different instance over time) and keep it in sync with it.
- *
- * The subscription lives only in the browser and is removed when the current
- * effect scope (the providing component) is disposed. Server renders are a
- * single pass and never run unmount hooks, so subscribing there would leak a
- * listener per request on a shared instance.
+ * Provide and sync context for `source` (instance or getter that may swap).
+ * Subscribes only in the browser, removed on scope dispose: SSR never runs
+ * unmount hooks, so it would leak a listener per request.
  */
 export function providePermixContext(
   source: Permix<any> | (() => Permix<any>)

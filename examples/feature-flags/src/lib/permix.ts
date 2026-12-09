@@ -3,16 +3,14 @@ import { createComponents } from 'permix/react'
 
 import { getUser } from './user'
 
-// Define permix instance with feature flags
 export const permix = createPermix<{
   darkMode: ['enabled']
   betaFeatures: ['newUI', 'experimentalAPI']
 }>()
 
-// Not necessary, but you can use components to check permissions
+// Optional: components for checks
 export const { Check } = createComponents(permix)
 
-// Define the feature flags for each role
 export const betaUserFeatures = permix.template({
   darkMode: {
     enabled: true,

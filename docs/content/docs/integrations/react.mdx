@@ -4,11 +4,9 @@ description: Check permissions in React with a provider, a hook and a Check comp
 icon: RiReactjsLine
 ---
 
-`permix/react` gives you `PermixProvider`, a `usePermix` hook and a `Check` component that re-render when permissions change.
+`permix/react` provides `PermixProvider`, a `usePermix` hook and a `Check` component, all re-rendering when permissions change. Example: [examples/react](https://github.com/letstri/permix/tree/main/examples/react).
 
 ## Setup
-
-Wrap your app with `PermixProvider`:
 
 ```tsx title="App.tsx"
 import { PermixProvider } from 'permix/react'
@@ -36,9 +34,9 @@ export function usePermissions() {
 }
 ```
 
-`usePermix` checks against the instance from the nearest `PermixProvider`; the `permix` argument only provides the types.
+`usePermix` checks against the nearest `PermixProvider`'s instance; the `permix` argument only provides types.
 
-`check()` throws `PermixNotReadyError` until the instance has rules from `setup()` or `hydrate()`, so gate on `isReady` (or render under `PermixHydrate`) before checking:
+`check()` and `Check` throw `PermixNotReadyError` until `setup()` or `hydrate()` provides rules (`Check` doesn't fall back to `otherwise`), so gate on `isReady` or render under `PermixHydrate`:
 
 ```tsx title="page.tsx"
 export default function Page() {
@@ -55,8 +53,6 @@ export default function Page() {
 
 ## Check component
 
-Create a `Check` component with `createComponents`:
-
 ```ts title="lib/permix.ts"
 import { createComponents } from 'permix/react'
 
@@ -69,15 +65,11 @@ export const { Check } = createComponents(permix)
 </Check>
 ```
 
-Pass `reverse` to render the children when the check fails.
-
-`data` follows the action's declaration: required for an action with `required: true`, optional for one with only a `type`, and not allowed for an action without a `type`.
-
-Like `check()`, `Check` throws `PermixNotReadyError` before `setup()` or `hydrate()` has run: it does not render `otherwise` while loading. Render it once `isReady` is `true` or inside `PermixHydrate`. See [Ready State](/docs/guide/ready).
+Pass `reverse` to render the children when the check fails. `data` is typed like `check()`'s data argument.
 
 ## Hydration
 
-Wrap the app with `PermixHydrate` to restore server state, then call `setup()` on the client to restore function rules and mark the instance ready:
+Wrap the app with `PermixHydrate` to restore server state, then call `setup()` on the client to restore function rules (see the [Hydration guide](/docs/guide/hydration)). `PermixHydrate`'s optional type argument checks `state` against the definition:
 
 ```tsx title="App.tsx"
 import { useLayoutEffect } from 'react'
@@ -93,7 +85,6 @@ function App({
 }: {
   dehydratedState: DehydratedState<Definition>
 }) {
-  // Hydrated rules are plain booleans: restore function rules and mark the instance ready
   useLayoutEffect(() => {
     permix.setup(getClientRules())
   }, [])
@@ -108,14 +99,4 @@ function App({
 }
 ```
 
-`PermixHydrate` only hydrates until `setup()` runs. A new `state` before that hydrates again, but once the instance is ready, rules from `setup()` win and `state` changes are ignored, so function rules are never replaced with booleans. To change permissions later, such as after sign-in, call `setup()` again with the new rules.
-
-The `PermixHydrate` type argument is optional; with it, `state` is checked against the definition.
-
-During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share rules. Read permissions through `usePermix` and `Check` there: a direct `permix.check()` on the module-level instance does not see the hydrated state on the server.
-
-See the [Hydration guide](/docs/guide/hydration), [Next.js](/docs/integrations/next), [TanStack Start](/docs/integrations/tanstack-start) and [React Router](/docs/integrations/react-router).
-
-## Example
-
-See the [React example](https://github.com/letstri/permix/tree/main/examples/react).
+For SSR frameworks, see [Next.js](/docs/integrations/next), [TanStack Start](/docs/integrations/tanstack-start) and [React Router](/docs/integrations/react-router).

@@ -4,13 +4,11 @@ description: A Nuxt module with per-request permissions, auto-imports and cache-
 icon: RiTriangleLine
 ---
 
-`permix/nuxt` is a Nuxt module. You describe rules once in `shared/`, return the request's context from `server/`, and check permissions anywhere: components, pages, route middleware and server routes. Composables, the `PermixCheck` component and server utilities are auto-imported.
+`permix/nuxt` is a Nuxt module: rules in `shared/`, the request's context from `server/`, checks anywhere (components, pages, route middleware, server routes). Composables, the `PermixCheck` component and server utilities are auto-imported; without auto-imports, import app helpers from `#imports` and server helpers from `permix/nuxt/server`. Example: [examples/nuxt](https://github.com/letstri/permix/tree/main/examples/nuxt).
 
-It needs no extra dependency and works with Nuxt 3.16+ and Nuxt 4. The app needs a server (Node, serverless or edge): with `nuxt generate` or static hosting there is no request context, and every check denies.
+No extra dependency; Nuxt 3.16+ and Nuxt 4. The app needs a server (Node, serverless or edge): with `nuxt generate` or static hosting there is no request context, and every check denies.
 
 ## Setup
-
-Add the module:
 
 ```ts title="nuxt.config.ts"
 export default defineNuxtConfig({
@@ -18,7 +16,7 @@ export default defineNuxtConfig({
 })
 ```
 
-Describe the rules as a function of a **context**: plain data about the current request, such as the user id and role:
+Describe the rules as a function of a **context**: plain data about the current request, such as user id and role:
 
 ```ts title="shared/permix.ts"
 import { definePermix } from 'permix/nuxt/define'
@@ -47,7 +45,7 @@ export default definePermix<
 }))
 ```
 
-Return the context of a request from `server/permix.ts`. It runs at most once per request:
+Return the request's context from `server/permix.ts`. It runs at most once per request:
 
 ```ts title="server/permix.ts"
 export default definePermixContext(async (event) => {
@@ -60,9 +58,9 @@ export default definePermixContext(async (event) => {
 })
 ```
 
-If resolving the context throws (for example, the session store is down), the module logs the error once per request and fails closed: every check denies. Pages still render, and pages protected with `definePageMeta` get a 403. In server routes, `getPermix` returns an instance that denies every check and `requirePermission` throws a 403. Only `getPermixContext` rejects with the resolver's error, because there is no context to return. In the browser, `usePermix().error` is set (see below).
+If resolving the context throws (say, the session store is down), the module logs the error once per request and fails closed: every check denies. Pages still render; pages protected with `definePageMeta` get a 403. In server routes, `getPermix` returns an instance that denies every check and `requirePermission` throws a 403. Only `getPermixContext` rejects with the resolver's error, having no context to return. In the browser, `usePermix().error` is set.
 
-The same `shared/permix.ts` runs on the server and in the browser. The browser receives the context, not dehydrated booleans, and re-runs the rules with it. Function rules like `post.update` keep working on the client.
+`shared/permix.ts` runs on the server and in the browser. The browser receives the context, not dehydrated booleans, and reruns the rules with it, so function rules like `post.update` keep working.
 
 <Callout type="warn">
   The context is sent to the browser: return only JSON-serializable data the
@@ -90,11 +88,9 @@ const { check, isReady, error } = usePermix()
 </template>
 ```
 
-`check` and `<PermixCheck>` never throw: they return `false` until permissions are loaded, and also for an unknown path or a rule that throws (with a console warning). `PermixCheck`'s `path` and `instance` props are typed from `shared/permix`, so a typo is a type error.
+`check` and `<PermixCheck>` never throw: they return `false` until permissions load, and for an unknown path or a throwing rule (with a console warning). `PermixCheck`'s `path` and `instance` props are typed from `shared/permix`, so a typo is a type error. `reverse` renders the default slot when the check fails.
 
-`isReady` turns `true` once loading has finished, whether it succeeded or failed. `error` tells them apart: it holds the `Error` when loading failed (`server/permix.ts` threw, `/_permix` was unreachable, or the rules threw with the context) and `null` otherwise. While it is set every check denies. A successful `refreshPermix()` clears it. Like the checks, it stays `null` until `isReady`.
-
-Pass `reverse` to `PermixCheck` to render the default slot when the check fails.
+`isReady` turns `true` once loading finishes, successfully or not. `error` holds the `Error` if loading failed (`server/permix.ts` threw, `/_permix` was unreachable, or the rules threw with the context), else `null`; it stays `null` until `isReady`. While set, every check denies. A successful `refreshPermix()` clears it.
 
 ## Protect pages
 
@@ -110,11 +106,11 @@ A failed check renders the 403 error page, on the server and on client-side navi
 definePageMeta({ permix: { path: 'post.delete', redirect: '/login' } })
 ```
 
-Page checks are a UX layer. Always check again in the server routes that read or change data.
+Page checks are a UX layer. Check again in server routes that read or change data.
 
 ## Check on the server
 
-`requirePermission` throws a 403 error when the check fails:
+`requirePermission` throws a 403 when the check fails:
 
 ```ts title="server/api/posts.post.ts"
 export default defineEventHandler(async (event) => {
@@ -147,7 +143,7 @@ shared/permix/
   flags.ts  → usePermix('flags')
 ```
 
-Test files (`*.test.ts`, `*.spec.ts`), declarations (`*.d.ts`) and files starting with `_` (like `_helpers.ts`) are not instances, so keep shared helpers there under a `_` name.
+Test files (`*.test.ts`, `*.spec.ts`), declarations (`*.d.ts`) and `_`-prefixed files (like `_helpers.ts`) are not instances; name shared helpers with `_`.
 
 ```ts title="shared/permix/flags.ts"
 import { definePermix } from 'permix/nuxt/define'
@@ -160,7 +156,7 @@ export default definePermix<
 }))
 ```
 
-All instances receive the same context from `server/permix.ts`, and each one is typed separately:
+All instances receive the same context from `server/permix.ts`; each is typed separately:
 
 ```ts
 const flags = usePermix('flags')
@@ -174,20 +170,22 @@ definePageMeta({
 const flags = await getPermix(event, 'flags')
 ```
 
+Instances and `server/permix.ts` are also picked up from [layers](https://nuxt.com/docs/guide/going-further/layers); the project's file wins over a layer's. Adding or removing one of these files in development restarts Nuxt.
+
 ## Login and logout
 
-The context changes when the session does. Call `refreshPermix()` afterwards to reload it and re-render every check. It also re-checks the current page's `definePageMeta({ permix })` rule, so logging out on a protected page redirects or shows a 403:
+When the session changes, call `refreshPermix()` to reload the context and rerender every check. It also rechecks the current page's `definePageMeta({ permix })` rule, so logging out on a protected page redirects or shows a 403:
 
 ```ts
 await $fetch('/api/login', { method: 'POST', body: credentials })
 await refreshPermix()
 ```
 
-If the context fails to load, every check denies (the previous user's permissions are dropped), `usePermix().error` is set, the page rule is still re-checked, and `refreshPermix()` rethrows the error.
+If the context fails to load, the previous user's permissions are dropped (every check denies, `error` is set), the page rule is still rechecked, and `refreshPermix()` rethrows.
 
 ## Cached and prerendered pages
 
-The HTML of `prerender`, `swr`, `isr` and `cache` routes is shared between users, and `ssr: false` pages have no server render. The module keeps the context out of those pages: the server renders every check as not ready, and the browser loads the context from `/_permix` after hydration. If `server/permix.ts` throws there, `/_permix` answers `{ denied: true }` instead of a 500, and the browser denies every check and sets `error`. The module adds route rules that keep `/_permix` out of Nitro and CDN caches, even under a catch-all rule like `'/**': { isr: 60 }`.
+`prerender`, `swr`, `isr` and `cache` routes share their HTML between users, and `ssr: false` pages have no server render. On those pages the server renders every check as not ready (show a placeholder with `isReady`), and the browser loads the context from `/_permix` after hydration. If `server/permix.ts` throws, `/_permix` answers `{ denied: true }` instead of a 500; the browser denies every check and sets `error`. The module adds route rules keeping `/_permix` out of Nitro and CDN caches, even under a catch-all like `'/**': { isr: 60 }`.
 
 ```ts title="nuxt.config.ts"
 export default defineNuxtConfig({
@@ -198,18 +196,15 @@ export default defineNuxtConfig({
 })
 ```
 
-Use `isReady` there to show a placeholder while permissions load.
-
 <Callout type="warn">
   Don't put protected pages behind these rules. Their HTML is rendered once and
-  served to everyone, so the server can't enforce `definePageMeta({permix})`
-  there: the browser runs the check after loading. Some CDNs also render ISR
-  pages with the first visitor's cookies, so data fetched during that render can
-  belong to them. In development, the module warns about page rules on shared
-  routes.
+  served to everyone, so the server can't enforce `definePageMeta({permix})`;
+  the browser checks after loading. Some CDNs render ISR pages with the first
+  visitor's cookies, so data fetched then can be theirs. In development, the
+  module warns about page rules on shared routes.
 </Callout>
 
-Change the endpoint with the `permix.endpoint` option. It is fixed at build time, like the server route it creates:
+Change the endpoint with the `permix.endpoint` option, fixed at build time like the server route it creates:
 
 ```ts title="nuxt.config.ts"
 export default defineNuxtConfig({
@@ -217,24 +212,3 @@ export default defineNuxtConfig({
   permix: { endpoint: '/api/_permix' },
 })
 ```
-
-## Without auto-imports
-
-If you turn off auto-imports, import the app helpers from `#imports` and the server helpers from `permix/nuxt/server`:
-
-```ts title="server/api/posts.post.ts"
-import { defineEventHandler } from 'h3'
-import { requirePermission } from 'permix/nuxt/server'
-
-export default defineEventHandler(async (event) => {
-  await requirePermission(event, 'post.create')
-})
-```
-
-## Layers
-
-Instances in `shared/permix/` and `server/permix.ts` are also picked up from [layers](https://nuxt.com/docs/guide/going-further/layers). When the project and a layer define the same instance, the project's file wins. Adding or removing one of these files in development restarts Nuxt.
-
-## Example
-
-See the [Nuxt example](https://github.com/letstri/permix/tree/main/examples/nuxt).

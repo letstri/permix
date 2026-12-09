@@ -1,8 +1,5 @@
 export class PermixError extends Error {
-  /**
-   * Discriminator for tagged-error APIs such as Effect's `catchTag`. Each
-   * subclass narrows it to its own class name.
-   */
+  /** Tag for Effect `catchTag`; each subclass sets its class name. */
   readonly _tag: string = 'PermixError'
 
   constructor(message: string) {

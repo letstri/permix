@@ -6,8 +6,7 @@ import { PermixHydrate, PermixProvider, usePermix } from '../react'
 import { createPermix as createNextPermix } from './permix'
 import '@testing-library/jest-dom/vitest'
 
-// See ./permix.test.ts — outside a Next.js request scope `cache()` does not
-// memoize, so we mock it for the test environment.
+// `cache()` does not memoize outside a request scope; mock it (see ./permix.test.ts).
 vi.mock('react', async () => {
   const actual = await vi.importActual<typeof import('react')>('react')
   return {

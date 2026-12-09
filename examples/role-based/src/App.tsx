@@ -11,7 +11,7 @@ export default function App() {
   }, [])
 
   function createPost() {
-    // You still can use the permix instance to check permissions
+    // The instance can check directly too
     if (!permix.check('post.create')) {
       return
     }

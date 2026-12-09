@@ -7,47 +7,29 @@ import type { Definition, Permix } from '../../../core'
 import { createPermix } from '../../../core'
 
 export interface PermixAppState {
-  /** One core instance per `shared/permix` definition, per Nuxt app (= per request during SSR). */
+  /** One core instance per `shared/permix` definition per Nuxt app (per request in SSR). */
   instances: Record<string, Permix<Definition>>
   /**
-   * Whether components may read permissions. Stays `false` during hydration of
-   * a shared (cached / prerendered / SPA) page so the client markup matches the
-   * permission-less server markup, then flips once the context is loaded.
+   * Components may read permissions. `false` while hydrating a shared
+   * (cached/prerendered/SPA) page to match permission-less SSR markup; flips
+   * once context loads.
    */
   visible: ShallowRef<boolean>
-  /**
-   * The page's HTML is shared between users, so the server renders it without
-   * a context and leaves every check to the browser.
-   */
+  /** HTML shared between users: SSR has no context, browser does all checks. */
   shared: boolean
-  /**
-   * Resolves once loading the context finished, set up or not. Instances that
-   * were never set up deny every check.
-   */
+  /** Resolves when context load finished, set up or not (unset instances deny). */
   resolved: Promise<void>
-  /**
-   * Why the latest load failed (resolving or fetching the context, or running
-   * the rules with it). `null` after a successful load.
-   */
+  /** Latest load failure (resolve/fetch context or run rules); `null` on success. */
   error: ShallowRef<Error | null>
-  /** Set up every instance from a context and clear `error`. */
+  /** Set up all instances from a context; clears `error`. */
   apply: (context: unknown) => void
-  /**
-   * Finish loading without a context: every check denies, including the
-   * instances a previous context had set up. Sets `error`.
-   */
+  /** Finish without context: all checks deny, even previously set up instances. Sets `error`. */
   fail: (error: unknown) => void
-  /**
-   * Re-fetch the context from the server, e.g. after login or logout. When a
-   * newer refresh starts meanwhile, settles with that one instead.
-   */
+  /** Re-fetch context (e.g. after login/logout); settles with any newer refresh. */
   refresh: () => Promise<void>
-  /**
-   * Resolves once the first load finished and no refresh is in flight, so the
-   * latest context is in place.
-   */
+  /** Resolves after first load with no refresh in flight (latest context applied). */
   settled: () => Promise<void>
-  /** Bumped on every `apply()` so readers re-render. */
+  /** Bumped per `apply()` to re-render readers. */
   version: ShallowRef<number>
 }
 
@@ -77,13 +59,11 @@ export function createPermixAppState(
   })
 
   const version = shallowRef(0)
-  // Only the latest `refresh()` may apply its context: an older, slower
-  // response must not overwrite a newer one.
+  // Only the latest `refresh()` applies: a slower older response must not win.
   let latestRefresh = 0
   let latest: Promise<void> | undefined
 
-  // Settle with the latest refresh, not a superseded one (whose errors are
-  // swallowed in `refresh()`).
+  // Settle with the latest refresh; superseded ones' errors are swallowed.
   async function settleWith(run: Promise<void>): Promise<void> {
     await run
     if (latest && run !== latest) {
@@ -99,8 +79,7 @@ export function createPermixAppState(
     version,
     error: shallowRef(null),
     apply(context) {
-      // Run every `rules()` before touching an instance: when one throws, no
-      // instance is left on a mix of the old and the new context.
+      // Run all `rules()` first so a throw can't leave instances on mixed contexts.
       const rules = Object.entries(definitions).map(
         ([name, definition]) => [name, definition.rules(context)] as const
       )
@@ -120,7 +99,7 @@ export function createPermixAppState(
               cause: error,
             })
       if (version.value > 0) {
-        // A previous context (e.g. the user before logout) must not survive.
+        // Drop the previous context (e.g. user before logout).
         for (const permix of Object.values(instances)) {
           permix.setup(denyAll(permix.getRules()) as any)
         }
@@ -151,7 +130,7 @@ export function createPermixAppState(
       await resolved
       const current = latest
       await current?.catch(() => undefined)
-      // A refresh started meanwhile: wait for it too.
+      // Wait for a refresh started meanwhile.
       if (current !== latest) {
         await state.settled()
       }
@@ -173,7 +152,7 @@ export function usePermixAppState(): PermixAppState {
   return state
 }
 
-/** The core instance of a `shared/permix` definition, or a helpful error. */
+/** Core instance of a `shared/permix` definition, or a helpful error. */
 export function getInstance(
   state: PermixAppState,
   name: string

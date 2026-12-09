@@ -4,7 +4,7 @@ description: How Permix compares to CASL
 icon: RiArrowLeftRightFill
 ---
 
-How Permix compares to [CASL](https://casl.js.org), the most common alternative.
+Permix vs [CASL](https://casl.js.org), the most common alternative.
 
 | Feature | Permix | CASL |
 | --- | --- | --- |
@@ -13,15 +13,13 @@ How Permix compares to [CASL](https://casl.js.org), the most common alternative.
 | Hydration | ✅ Native | ⚠️ Custom implementation |
 | Entity | ✅ Props of a [passed object](/docs/guide/setup#type-based) | ⚠️ Class-based; object-based via [external function](https://casl.js.org/v6/en/guide/subject-type-detection) |
 | Events | ✅ | ❌ |
-| DX | ✅ Create an instance, use built-in integrations | ❌ Type safety, hydration, etc. are manual |
-| Modernity | ✅ Tracks current library and framework features | ❌ Core has not changed in years |
-| Size | **2.64 kB** gzip (core) [react 0.86 kB, vue 0.87 kB, solid 0.82 kB, next 1.00 kB, tanstack-start 2.05 kB, svelte ~2.17 kB, …] | **6.17 kB** min+gzip (core) [@casl/react 0.62 kB] |
-
-Bracketed values are adapters imported on top of core; see [Bundle size](#bundle-size).
+| DX | ✅ Instance + built-in integrations | ❌ Type safety, hydration, etc. are manual |
+| Modernity | ✅ Tracks current library and framework features | ❌ Core unchanged for years |
+| Size | **2.64 kB** gzip (core) + adapter (0.82–2.17 kB) | **6.17 kB** min+gzip (core) + `@casl/react` 0.62 kB |
 
 ## Bundle size
 
-All figures are gzip, measured on 2026-06-02 from production builds.
+All figures gzip, measured 2026-06-02 from production builds.
 
 ### Permix
 
@@ -30,29 +28,29 @@ Built with `pnpm run build` in the `permix` package (`tsdown` for every entry ex
 | Entry | gzip | Notes |
 | --- | --: | --- |
 | **`permix` (core)** | **2.64 kB** | `dist/core/index.mjs` (7.96 kB raw) |
-| `permix/react` | 0.86 kB | adapter |
-| `permix/vue` | 0.87 kB | adapter |
-| `permix/solid` | 0.82 kB | adapter |
-| `permix/svelte` | ~2.17 kB | adapter (`dist/svelte/`, `svelte-package` build) |
-| `permix/next` | 1.00 kB | adapter |
-| `permix/tanstack-start` | 2.05 kB | adapter |
-| `permix/react-router` | 1.36 kB | adapter |
-| `permix/node` | 0.95 kB | adapter |
-| `permix/server` | 1.10 kB | adapter |
-| `permix/express` | 0.91 kB | adapter |
-| `permix/hono` | 0.88 kB | adapter |
-| `permix/fastify` | 1.04 kB | adapter |
-| `permix/elysia` | 0.88 kB | adapter |
-| `permix/nest` | 1.39 kB | adapter |
-| `permix/trpc` | 0.96 kB | adapter |
-| `permix/orpc` | 0.92 kB | adapter |
-| `permix/effect` | 1.28 kB | adapter |
-| `permix/effect/v3` | 1.28 kB | adapter |
-| `permix/drizzle` | 0.89 kB | adapter |
-| `permix/drizzle/legacy` | 0.83 kB | adapter |
-| `permix/better-auth` | 0.87 kB | helper (no core import) |
+| `permix/react` | 0.86 kB |  |
+| `permix/vue` | 0.87 kB |  |
+| `permix/solid` | 0.82 kB |  |
+| `permix/svelte` | ~2.17 kB | `dist/svelte/`, `svelte-package` build |
+| `permix/next` | 1.00 kB |  |
+| `permix/tanstack-start` | 2.05 kB |  |
+| `permix/react-router` | 1.36 kB |  |
+| `permix/node` | 0.95 kB |  |
+| `permix/server` | 1.10 kB |  |
+| `permix/express` | 0.91 kB |  |
+| `permix/hono` | 0.88 kB |  |
+| `permix/fastify` | 1.04 kB |  |
+| `permix/elysia` | 0.88 kB |  |
+| `permix/nest` | 1.39 kB |  |
+| `permix/trpc` | 0.96 kB |  |
+| `permix/orpc` | 0.92 kB |  |
+| `permix/effect` | 1.28 kB |  |
+| `permix/effect/v3` | 1.28 kB |  |
+| `permix/drizzle` | 0.89 kB |  |
+| `permix/drizzle/legacy` | 0.83 kB |  |
+| `permix/better-auth` | 0.87 kB | helper, no core import |
 
-Adapters import `../core/index.mjs`, so an app ships core + adapter (React: 2.64 + 0.86 ≈ 3.50 kB gzip before your bundler minifies further).
+Every non-core entry except `better-auth` is an adapter importing `../core/index.mjs`, so an app ships core + adapter (React: 2.64 + 0.86 ≈ 3.50 kB gzip before your bundler minifies further).
 
 ### CASL (`@casl/ability@7.0.0`, `@casl/react@7.0.0`)
 
@@ -61,4 +59,4 @@ Adapters import `../core/index.mjs`, so an app ships core + adapter (React: 2.64
 | **`@casl/ability` (core)** | **6.17 kB** | minified + gzip, esbuild bundle of `createMongoAbility([])` |
 | `@casl/react` | 0.62 kB | published `dist/esm/index.mjs` only (adapter; ability loaded separately) |
 
-The CASL core figure is what apps ship after bundling and minification, not a single prebuilt file.
+The CASL core figure is bundled, minified app output, not a single prebuilt file.

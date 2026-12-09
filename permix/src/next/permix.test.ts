@@ -2,12 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { createPermix } from './permix'
 
-// React's `cache()` only memoizes within a Next.js request scope (backed by
-// AsyncLocalStorage). Outside of one — including in vitest — it returns a
-// fresh value on every call, which would defeat the per-request instance
-// pattern. We replace it here with a simple module-level memoizer so that a
-// single `createPermix()` call behaves as if it were running inside one
-// Next.js request for the duration of the test.
+// `cache()` memoizes only inside a Next.js request scope; in vitest it would
+// return fresh values. Mock it so the whole test acts as one request.
 vi.mock('react', async () => {
   const actual = await vi.importActual<typeof import('react')>('react')
   return {
@@ -47,8 +43,7 @@ describe('next createPermix', () => {
       post: ['create']
     }>()
 
-    // Mimic the documented pattern: await your own data, then call setup
-    // with plain rules. No async wrapper around setup needed.
+    // Documented pattern: await your data, then `setup` with plain rules.
     const user = await Promise.resolve({ role: 'admin' as const })
 
     permix.setup({
@@ -122,8 +117,7 @@ describe('next createPermix', () => {
 
     permix.setup({ post: { create: true } })
 
-    // Two get() calls in the same "request" must return the same instance,
-    // proving that setup() persists across subsequent calls.
+    // Same instance per request, so setup() persists.
     expect(permix.get()).toBe(permix.get())
     expect(permix.check('post.create')).toBe(true)
   })

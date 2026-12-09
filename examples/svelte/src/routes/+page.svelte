@@ -23,7 +23,7 @@
 	My user is
 	{user.current?.id ?? '...'}
 	<hr />
-	<!-- `check()` and `<Check>` throw until `setup()` runs, so wait for `isReady` -->
+	<!-- `check()`/`<Check>` throw until `setup()`: wait for `isReady` -->
 	{#if permissions.isReady}
 		{#each posts as post (post.id)}
 			<div>

@@ -24,26 +24,13 @@ permix.setup({ post: { create: true, read: true } }) // fires setup, then ready
 
 | Event | Fires |
 | --- | --- |
-| `setup` | On every `setup()` and `hydrate()`. Use it to refresh UI or caches. |
-| `ready` | Once, when the instance first becomes ready: the first `setup()`, or initial rules passed to `createPermix`. `hydrate()` does not fire it. |
-| `check` | Before every `check()`, with `{ path, data }`. Use it for logging or debugging. |
-
-## Check event
-
-`path` is the checked path, or `null` for the callback form of `check()`.
-
-```ts
-permix.hook('check', ({ path, data }) => {
-  console.log('Checking', path, data)
-})
-
-permix.check('post.edit', { authorId: '1' }) // Checking post.edit { authorId: '1' }
-permix.check((c) => c('post.create')) // Checking null undefined
-```
+| `setup` | On every `setup()` and `hydrate()`. |
+| `ready` | Once, on first readiness: the first `setup()`, or initial rules passed to `createPermix`. Not on `hydrate()`; a handler registered after first readiness never runs. |
+| `check` | Before every `check()`, with `{ path, data }`; `path` is `null` for the callback form of `check()`. |
 
 ## Server adapters and Next.js
 
-Server adapters (`permix/express`, `permix/hono`, `permix/trpc`, …) and `permix/next` create a fresh instance for every request. Their `hook` and `hookOnce` register handlers on the factory, and every request's instance forwards its `setup`, `ready` and `check` events to them.
+Server adapters (`permix/express`, `permix/hono`, `permix/trpc`, …) and `permix/next`, `permix/tanstack-start` and `permix/react-router` create a fresh instance per request. Their `hook` and `hookOnce` register on the factory; each request's instance forwards its `setup`, `ready` and `check` events there. Hooks don't carry over through `.contextKey()`: register them on the factory it returns.
 
 ```ts
 import { createPermix } from 'permix/express'
@@ -57,11 +44,11 @@ permix.hook('ready', () => {
 })
 ```
 
-So `setup` and `ready` fire once per request, and a `hookOnce` handler fires only for the first request. With `permix/next`, register hooks at module scope next to `createPermix`, not inside a request. Its route handlers and server actions set up a new instance on every call, so `setup` and `ready` fire once per call there.
+So `setup` and `ready` fire once per request, and `hookOnce` handlers only for the first request. With `permix/next`, register hooks at module scope next to `createPermix`, not inside a request; its route handlers and server actions set up a new instance per call, so `setup` and `ready` fire once per call.
 
 ## Subscribing to state
 
-`subscribe` runs a listener after every `setup()` and `hydrate()`, once rules and readiness are updated. `getSnapshot()` returns the same `{ rules, isReady }` object until the next change, so an identity check detects updates.
+`subscribe` runs a listener after every `setup()` and `hydrate()`, once rules and readiness are updated. `getSnapshot()` returns the same `{ rules, isReady }` object until the next change, so identity checks detect updates.
 
 ```ts
 const unsubscribe = permix.subscribe(() => {
@@ -70,7 +57,7 @@ const unsubscribe = permix.subscribe(() => {
 })
 ```
 
-The React, Vue, Solid and Svelte bindings use this API to re-render. It also fits React's `useSyncExternalStore`:
+The React, Vue, Solid and Svelte bindings re-render through it. It also fits React's `useSyncExternalStore`:
 
 ```tsx
 const snapshot = useSyncExternalStore(

@@ -23,7 +23,7 @@ export function normalizePageRule(rule: PermixPageRule): NormalizedPageRule {
   return { path, instance, redirect }
 }
 
-/** Fails closed: an instance that is missing or not set up denies. */
+/** Fails closed: missing or unset instance denies. */
 export function isPageAllowed(
   state: PermixAppState,
   rule: NormalizedPageRule
@@ -37,10 +37,7 @@ export function isPageAllowed(
 
 const warned = new Set<string>()
 
-/**
- * Decide a `definePageMeta({ permix })` rule. Returns `undefined` to allow,
- * or the rule to deny.
- */
+/** Evaluate `definePageMeta({ permix })`: `undefined` allows, the rule denies. */
 export async function evaluatePageGuard(
   state: PermixAppState,
   value: PermixPageRule | undefined,
@@ -50,9 +47,8 @@ export async function evaluatePageGuard(
     return undefined
   }
 
-  // Shared pages (prerender / swr / isr / cache) render without a context on
-  // the server: the HTML is the same for everyone and the browser runs the
-  // check. A page rule there is a UX layer only.
+  // Shared pages (prerender/swr/isr/cache) SSR without context; the browser
+  // checks, so the page rule is UX only.
   if (server && state.shared) {
     if (dev && !warned.has(path)) {
       warned.add(path)
@@ -63,7 +59,7 @@ export async function evaluatePageGuard(
     return undefined
   }
 
-  // Wait for an in-flight refresh too: its context replaces the current one.
+  // Await in-flight refresh: its context replaces the current one.
   await state.settled()
 
   const rule = normalizePageRule(value)

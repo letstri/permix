@@ -1,5 +1,5 @@
 <script lang="ts" generics="D extends Definition">
-// Internal: use `createComponents()`, which types `data` per `path`.
+// Internal: use `createComponents()` (types `data` per `path`).
 import type { Snippet } from 'svelte'
 import type { CheckArgs, Definition, RulesPaths } from '../core'
 import { PermixNotReadyError } from '../core'
@@ -22,7 +22,7 @@ const {
 const context = usePermixContext<D>()
 
 const hasPermission = $derived.by(() => {
-  // Reading `context.rules` re-runs the check after `setup()`/`hydrate()`.
+  // Reading `context.rules` re-runs after `setup()`/`hydrate()`.
   if (!context.rules) {
     throw new PermixNotReadyError()
   }

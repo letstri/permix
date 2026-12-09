@@ -4,7 +4,7 @@ description: Transfer permissions from the server to the client
 icon: RiWaterFlashLine
 ---
 
-`dehydrate()` serializes the current rules to JSON on the server, and `hydrate(state)` restores them on the client.
+`dehydrate()` serializes the current rules to JSON on the server; `hydrate(state)` restores them on the client.
 
 ```ts twoslash
 import { createPermix } from 'permix'
@@ -29,20 +29,22 @@ permix.check('post.read', { isPublic: true }) // false until setup() runs again
 ```
 
 <Callout type="warn">
-  Functions cannot be serialized. `dehydrate()` calls each function rule without
-  data and stores the result (a thrown error counts as `false`). Call `setup()`
-  on the client after hydrating to restore function rules.
+  Functions can't be serialized: `dehydrate()` stores each function rule's
+  result when called without data (a thrown error counts as `false`). Call
+  `setup()` on the client after hydrating to restore them.
 </Callout>
 
 `hydrate()` fires the `setup` event but does not make the instance [ready](/docs/guide/ready); only `setup()` does. `dehydrate()` throws `PermixNotReadyError` when no rules exist yet.
 
 ## Server-side rendering
 
-Create one instance per request on the server, since a shared one leaks rules between users. Embed the dehydrated state in the page and hydrate it on the client. The framework integrations do this with `PermixHydrate` (see [React](/docs/integrations/react), [Next.js](/docs/integrations/next), [Vue](/docs/integrations/vue), [Svelte](/docs/integrations/svelte) or [Solid](/docs/integrations/solid)).
+On the server, create one instance per request; a shared one leaks rules between users. Embed the dehydrated state in the page and hydrate it on the client. Framework integrations do this with `PermixHydrate` (see [React](/docs/integrations/react), [Next.js](/docs/integrations/next), [Vue](/docs/integrations/vue), [Svelte](/docs/integrations/svelte) or [Solid](/docs/integrations/solid)).
 
-`PermixHydrate` hydrates the client instance only until it is ready. A new `state` before `setup()` hydrates again, but after `setup()` the rules it set win and `state` changes are ignored, so a refetch or navigation never replaces function rules with booleans. To change permissions after that, such as on sign-in or sign-out, call `setup()` again. Calling `permix.hydrate()` yourself always replaces the rules.
+`PermixHydrate` hydrates the client instance only until it is ready. A new `state` before `setup()` hydrates again; after `setup()`, its rules win and `state` changes are ignored, so a refetch or navigation never replaces function rules with booleans. To change permissions later (e.g. sign-in or sign-out), call `setup()` again. Calling `permix.hydrate()` directly always replaces the rules.
 
-The server always renders from `state`, since it can't know what the browser set up. So when the client instance is already set up before the page hydrates, `PermixHydrate` still renders the hydration pass from `state`, without touching the instance, so the markup matches the server's. Right after, it switches to the rules from `setup()`.
+During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share rules. Read permissions there through `usePermix` and `Check`: `permix.check()` on the module-level instance does not see server-hydrated state.
+
+The server can't see client setup, so it always renders from `state`. If the client instance is already set up before the page hydrates, `PermixHydrate` still renders the hydration pass from `state` without touching the instance, so markup matches the server's, then switches to the `setup()` rules.
 
 ```ts twoslash
 import express from 'express'

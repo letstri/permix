@@ -135,8 +135,7 @@ describe('components', () => {
       </PermixProvider>
     ))
 
-    // The first render uses `state`, like the server (see
-    // hydrate.ssr.test.ts), so hydration matches its markup.
+    // First render uses `state` like SSR (see hydrate.ssr.test.ts), so markup matches.
     expect(rendered[0]).toBe('true')
     expect(container.firstChild).toHaveTextContent('false')
     expect(permix.getRules()).toStrictEqual({ post: { create: false } })

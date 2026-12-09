@@ -4,13 +4,9 @@ description: Check permissions in Solid with a provider, a hook and a Check comp
 icon: RiSparklingLine
 ---
 
-`permix/solid` gives you `PermixProvider`, a `usePermix` hook and a `Check` component that update when permissions change.
-
-Import from `permix/solid` for Solid 2 or `permix/solid/v1` for Solid 1; both have the same API. See [Solid 1](#solid-1).
+`permix/solid` provides `PermixProvider`, a `usePermix` hook and a `Check` component, all updating when permissions change. Use `permix/solid` for Solid 2 (install `@solidjs/web` next to `solid-js`) and `permix/solid/v1` for Solid 1; the API is the same. Example: [examples/solid](https://github.com/letstri/permix/tree/main/examples/solid).
 
 ## Setup
-
-Wrap your app with `PermixProvider`:
 
 ```tsx title="App.tsx"
 import { PermixProvider } from 'permix/solid'
@@ -38,7 +34,7 @@ export function usePermissions() {
 }
 ```
 
-`usePermix` checks against the instance from the nearest `PermixProvider`; the `permix` argument only provides the types. Without an instance to import, pass the definition as a type argument instead: `usePermix<Definition>()` and `createComponents<Definition>()`. `isReady` is an accessor, so call it as a function:
+`usePermix` checks against the nearest `PermixProvider`'s instance; the `permix` argument only provides types. Without an instance, pass the definition as a type argument: `usePermix<Definition>()`, `createComponents<Definition>()`. `isReady` is an accessor; call it. `check()` and `Check` throw `PermixNotReadyError` until `setup()` or `hydrate()` provides rules (`Check` doesn't fall back to `otherwise`), so gate on `isReady()` or render inside `PermixHydrate`:
 
 ```tsx title="page.tsx"
 import { Show } from 'solid-js'
@@ -59,8 +55,6 @@ export default function Page() {
 
 ## Check component
 
-Create a `Check` component with `createComponents`:
-
 ```ts title="lib/permix.ts"
 import { createComponents } from 'permix/solid'
 
@@ -73,15 +67,11 @@ export const { Check } = createComponents(permix)
 </Check>
 ```
 
-Pass `reverse` to render the children when the check fails.
-
-`data` follows the action's declaration: required for an action with `required: true`, optional for one with only a `type`, and not allowed for an action without a `type`.
-
-Like `check()`, `Check` throws `PermixNotReadyError` before `setup()` or `hydrate()` has run: it does not render `otherwise` while loading. Render it inside `<Show when={isReady()}>` or `PermixHydrate`. See [Ready State](/docs/guide/ready).
+Pass `reverse` to render the children when the check fails. `data` is typed like `check()`'s data argument.
 
 ## Hydration
 
-Wrap the app with `PermixHydrate` to restore server state, then call `setup()` on the client to restore function rules and mark the instance ready:
+Wrap the app with `PermixHydrate` to restore server state, then call `setup()` on the client to restore function rules (see the [Hydration guide](/docs/guide/hydration)). `<PermixHydrate<Definition> state={...}>` checks `state` against the definition:
 
 ```tsx title="App.tsx"
 import { onSettled } from 'solid-js'
@@ -94,6 +84,7 @@ export function App(props: {
   dehydratedState: DehydratedState<any>
   children: any
 }) {
+  // Solid 1 (permix/solid/v1): onMount
   onSettled(() => {
     permix.setup(getClientRules())
   })
@@ -107,25 +98,3 @@ export function App(props: {
   )
 }
 ```
-
-`PermixHydrate` only hydrates until `setup()` runs. A new `state` before that hydrates again, but once the instance is ready, rules from `setup()` win and `state` changes are ignored. To change permissions later, such as after sign-in, call `setup()` again with the new rules. Pass the definition as a type argument, `<PermixHydrate<Definition> state={...}>`, to check `state` against it.
-
-During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share rules. Read permissions through `usePermix` and `Check` there: a direct `permix.check()` on the module-level instance does not see the hydrated state on the server. See the [Hydration guide](/docs/guide/hydration).
-
-## Solid 1
-
-On Solid 1, import from `permix/solid/v1`:
-
-```tsx
-import { PermixProvider, usePermix, createComponents } from 'permix/solid/v1'
-```
-
-To upgrade to Solid 2:
-
-1. Change the import from `permix/solid/v1` to `permix/solid`.
-2. Install `@solidjs/web` next to `solid-js`; `permix/solid` imports `isServer` from it.
-3. Follow the [Solid 2 migration guide](https://github.com/solidjs/solid/blob/main/documentation/solid-2.0/MIGRATION.md) for your own code, e.g. `onMount` → `onSettled` in the hydration setup above.
-
-## Example
-
-See the [Solid example](https://github.com/letstri/permix/tree/main/examples/solid).

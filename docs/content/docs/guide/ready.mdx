@@ -4,7 +4,7 @@ description: Know when permissions are set up with isReady and isReadyAsync
 icon: RiHourglassLine
 ---
 
-`isReady()` returns `true` once `setup()` has run or initial rules were passed to `createPermix`.
+`isReady()` returns `true` once `setup()` has run or initial rules were passed to `createPermix`; the [`ready` event](/docs/guide/events) fires at the same moment.
 
 ```ts twoslash
 import { createPermix } from 'permix'
@@ -22,27 +22,9 @@ permix.isReady() // true
 
 ## Waiting for setup
 
-`isReadyAsync()` returns a promise that resolves once the instance is ready, or right away if it already is. Use it where rules load asynchronously, for example in route middleware.
+`isReadyAsync()` resolves once the instance is ready, or immediately if it already is. Use it where rules load asynchronously, e.g. in route middleware. After [`hydrate()`](/docs/guide/hydration) alone, `isReady()` stays `false` and `isReadyAsync()` pending until `setup()` runs; hydrated booleans are checkable meanwhile.
 
 ```ts
 await permix.isReadyAsync()
 permix.check('post.create')
 ```
-
-## After hydration
-
-`hydrate()` alone does not make the instance ready: `isReady()` stays `false` and `isReadyAsync()` stays pending until `setup()` restores the function rules. Hydrated booleans are checkable in the meantime. See [Hydration](/docs/guide/hydration).
-
-```ts
-clientPermix.hydrate(state)
-clientPermix.isReady() // false
-
-clientPermix.setup({
-  post: { read: (post) => !!post?.isPublic },
-})
-clientPermix.isReady() // true
-```
-
-## `ready` event
-
-The [`ready` event](/docs/guide/events) fires once, on the first `setup()` or when initial rules are passed. Register `permix.hook('ready', ...)` before that first `setup()`; a later `setup()` on a ready instance does not fire it again.

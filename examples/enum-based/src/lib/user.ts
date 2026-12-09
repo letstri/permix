@@ -1,5 +1,5 @@
 export async function getUser() {
-  // It can be any async function such as fetching from database
+  // Any async source, e.g. a database
   return {
     id: '1',
     role: 'admin' as const,

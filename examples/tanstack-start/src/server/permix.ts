@@ -13,8 +13,7 @@ export interface RootLoaderData {
 
 export const getRootLoaderData = createServerFn().handler(
   async ({ context }) => {
-    // Same parsing as `src/start.ts`, so an invalid cookie falls back to the
-    // same session on both sides.
+    // Same parsing as `src/start.ts`: an invalid cookie yields the same fallback session.
     const role = parseDemoRole(getCookie('demo-role'))
 
     return {

@@ -4,7 +4,7 @@ description: Check permissions in NestJS with a guard and a decorator
 icon: RiHexagonLine
 ---
 
-`permix/nest` sets up permissions per request with a guard and enforces them with a `@Check` decorator. It works with the Express and Fastify adapters.
+`permix/nest` sets up a per-request instance in a guard and enforces it with a `@Check` decorator. Works with the Express and Fastify adapters. Example: [examples/nest](https://github.com/letstri/permix/tree/main/examples/nest).
 
 ## Setup
 
@@ -63,9 +63,9 @@ export class PostsController {
 export class AppModule {}
 ```
 
-`guard` also accepts a plain rules object. `@Check` takes the same arguments as [`check`](/docs/guide/check) and works on a handler or a whole controller. [Templates](/docs/guide/template) work in the guard callback.
+`guard` plays `setupMiddleware`'s role and `@Check` `checkMiddleware`'s in the [shared adapter API](/docs/integrations/custom#server-integration): `guard` also accepts a plain rules object, and `@Check` takes [`check`](/docs/guide/check)'s arguments, on a handler or a whole controller.
 
-Stack `@Check` decorators to require several permissions: every one on the same handler (or controller) must pass. A handler-level `@Check` overrides the controller's: only the handler's list is evaluated, once per request, with the route's guards. A subclass's `@Check` likewise replaces its base controller's; a subclass without one inherits the base's.
+Stacked `@Check`s on one handler (or controller) must all pass. A handler-level `@Check` overrides the controller's: only the handler's list runs, once per request, with the route's guards. A subclass's `@Check` likewise replaces its base controller's; without one, it inherits the base's.
 
 ```ts
 @Put(':id')
@@ -92,11 +92,11 @@ async update(@Param('id') id: string, @Req() req: Request) {
 }
 ```
 
-`get(req)` returns `null` when the guard has not run; `getOrThrow(req)` throws `PermixNotFoundError` instead. `getRules(req)` returns the request's rules, or `null`. The instance is stored on `req` under a unique `Symbol('permix')` per factory; `.contextKey('name')` returns a new, independent factory that uses a string key, and the original keeps its own key. Hooks don't carry over, so call `.contextKey()` first and register hooks on the factory it returns. `req` is untyped in the guard callback and `onForbidden` because Nest's HTTP adapters share no request type, so annotate your own `@Req()` parameters.
+`get(req)`, `getOrThrow(req)`, `getRules(req)` and `.contextKey()` work as on other adapters. `req` is untyped in the guard callback and `onForbidden` (Nest's HTTP adapters share no request type), so annotate your own `@Req()` parameters.
 
 ## Forbidden response
 
-A denied `@Check` throws `ForbiddenException` with `{ error: 'Forbidden' }`. Pass `onForbidden` to throw your own error:
+A denied `@Check` throws `ForbiddenException` with `{ error: 'Forbidden' }`. `onForbidden` throws your own:
 
 ```ts
 const permix = createPermix<Definition>({
@@ -106,22 +106,18 @@ const permix = createPermix<Definition>({
 })
 ```
 
-The handler receives `req`, the Nest `ExecutionContext` as `context`, the checked `path` (`null` for callback checks) and its `data`.
+It receives `req`, the Nest `ExecutionContext` as `context`, the checked `path` and its `data`.
 
 <Callout type="warn">
-  `onForbidden` must throw. Do not write to the response: if the handler returns
-  normally, Nest still raises its own `ForbiddenException`.
+  `onForbidden` must throw, not write to the response: if it returns normally,
+  Nest raises its own `ForbiddenException`.
 </Callout>
-
-## Hooks
-
-Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` fires on every check, and `hookOnce` fires for the first request only. See [Events](/docs/guide/events).
 
 ## Guard order
 
-`@Check` only enforces, so the guard must run first. A `@Check` without the guard throws `PermixNotFoundError` and never passes unchecked. The guard skips non-HTTP contexts (RPC, WebSockets, GraphQL).
+`@Check` only enforces; the guard must run first. Without it, `@Check` throws `PermixNotFoundError` rather than passing. The guard skips non-HTTP contexts (RPC, WebSockets, GraphQL).
 
-To register the guard per route instead of globally, put `@permix.Check` above `@UseGuards`. Decorators apply bottom-up and Nest appends guards in that order, so the guard below runs first:
+For a per-route guard, put `@permix.Check` above `@UseGuards`. Decorators apply bottom-up and Nest appends guards in that order, so the lower guard runs first:
 
 ```ts
 @Get()
@@ -130,17 +126,13 @@ To register the guard per route instead of globally, put `@permix.Check` above `
 findAll() {}
 ```
 
-With `@UseGuards` above `@Check`, the check runs before the setup guard and throws `PermixNotFoundError` (a `500`). The same order applies on a controller. A controller-level `@Check` on a handler without its own `@Check` runs with the controller's guards, before any route-level guard, so it needs the Permix guard registered globally or on the controller.
+Reversed, the check runs before setup and throws `PermixNotFoundError` (a `500`). Same order on a controller. A controller-level `@Check` (on a handler without its own) runs with the controller's guards, before route-level ones, so it needs the Permix guard global or on the controller.
 
 <Callout type="warn">
-  The Permix guard needs `req.user`, so authentication must run before it.
-  Global guards (`APP_GUARD`) run in registration order, and always before
-  controller and route guards: a global Permix guard sees `req.user` as
-  undefined when auth is a route-level `@UseGuards(AuthGuard(...))`. Register
-  auth globally too, before the Permix guard, or bind the Permix guard after
-  auth at the same or a lower level (controller or route).
+  Authentication must run before the Permix guard so `req.user` is set. Global
+  guards (`APP_GUARD`) run in registration order, before controller and route
+  guards: a global Permix guard sees `req.user` undefined when auth is a
+  route-level `@UseGuards(AuthGuard(...))`. Register auth globally before the
+  Permix guard, or bind the Permix guard after auth at the same or a lower level
+  (controller or route).
 </Callout>
-
-## Example
-
-Full example: [examples/nest](https://github.com/letstri/permix/tree/main/examples/nest).

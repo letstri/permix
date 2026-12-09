@@ -4,13 +4,13 @@ description: Per-request permissions with React Router middleware, loaders and a
 icon: RiSignpostLine
 ---
 
-`permix/react-router` creates a Permix instance per request in [React Router middleware](https://reactrouter.com/how-to/middleware) and stores it in the router `context`, where middleware, loaders and actions read it. The client hydrates the dehydrated state through [`permix/react`](/docs/integrations/react).
+`permix/react-router` creates a Permix instance per request in [React Router middleware](https://reactrouter.com/how-to/middleware) and stores it in the router `context` for middleware, loaders and actions. The client hydrates the dehydrated state through [`permix/react`](/docs/integrations/react).
 
-It requires React Router v8. It works in framework mode (SSR), and in data and SPA modes with client-side middleware.
+Requires React Router v8. Works in framework mode (SSR), and in data and SPA modes with client-side middleware.
 
 ## Setup
 
-Define the permissions once and share them between server and client. Keep this file free of server-only imports, since components import it too:
+Share one definition between server and client. Components import this file, so keep it free of server-only imports:
 
 ```ts title="app/lib/permix.ts"
 import type { ValidateDefinition } from 'permix'
@@ -47,7 +47,7 @@ export function rulesFor(session: { userId: string; role?: string } | null) {
 }
 ```
 
-Add `setupMiddleware()` to the root route. It builds a fresh instance for every request from the rules you return:
+Add `setupMiddleware()` to the root route. It builds a fresh instance per request from the returned rules:
 
 ```tsx title="app/root.tsx"
 import type { Route } from './+types/root'
@@ -61,11 +61,11 @@ export const middleware: Route.MiddlewareFunction[] = [
 ]
 ```
 
-React Router removes `middleware`, `loader` and `action` exports from the client bundle, so the setup callback and its `.server` imports never reach the browser. The callback receives the full middleware arguments: `request`, `context`, `params`, `url` and `pattern`. Use `context` to read the user from an auth middleware that runs before it: `context.get(userContext)`.
+React Router strips `middleware`, `loader` and `action` exports from the client bundle, so the callback and its `.server` imports never reach the browser. The callback receives `request`, `context`, `params`, `url` and `pattern`; read a user stored by an earlier auth middleware with `context.get(userContext)`.
 
 ## Check on the server
 
-Guard a whole route with `checkMiddleware()`. It runs before the route's loaders and action, and before any child route:
+`checkMiddleware()` guards a whole route. It runs before the route's loaders and action, and before any child route:
 
 ```tsx title="app/routes/posts.new.tsx"
 import type { Route } from './+types/posts.new'
@@ -81,12 +81,12 @@ export async function loader() {
 ```
 
 <Callout type="warn">
-  On client-side navigations, React Router only calls the server, and so only
-  runs server middleware, when at least one loader runs for that navigation.
-  Parent loaders usually don't run again, so a guarded route without its own
-  loader can render without its `checkMiddleware()` running. Give every guarded
-  route its own loader, even one that only does `return null`. A loader that
-  returns `undefined` is an error in React Router.
+  On client-side navigations, React Router calls the server, and so runs server
+  middleware, only when at least one loader runs for that navigation. Parent
+  loaders usually don't rerun, so a guarded route without its own loader can
+  render without its `checkMiddleware()` running. Give every guarded route its
+  own loader, even one that only does `return null`. A loader that returns
+  `undefined` is an error in React Router.
 </Callout>
 
 For checks that need entity data, call `checkOrThrow()` in the loader or action:
@@ -107,26 +107,15 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
 
   return { post }
 }
-
-export async function action({ request, context, params }: Route.ActionArgs) {
-  const post = await getPost(params.id)
-
-  // Actions need the same guard: never run a check on a missing record.
-  if (!post) {
-    throw data('Not found', { status: 404 })
-  }
-
-  permix.checkOrThrow({ request, context }, 'post.update', post)
-
-  await updatePost(post, await request.formData())
-}
 ```
 
-Use `permix.getOrThrow(context)` to get the request's core instance, for example to filter a list: `posts.filter((post) => instance.check('post.read', post))`. It throws [`PermixNotFoundError`](/docs/guide/instance) when `setupMiddleware` didn't run; `get(context)` returns `null` instead.
+The `action` needs the same 404 guard and `checkOrThrow()`: never run a check on a missing record.
+
+`permix.getOrThrow(context)` returns the request's core instance, for example to filter a list: `posts.filter((post) => instance.check('post.read', post))`. It throws [`PermixNotFoundError`](/docs/guide/check#errors) when `setupMiddleware` didn't run; `get(context)` returns `null` instead, and `getRules(context)` returns the request's rules. The helper also has `template()` ([Templates](/docs/guide/template)) and per-request `hook`/`hookOnce` ([Events](/docs/guide/events#server-adapters-and-nextjs)).
 
 ## Forbidden response
 
-A denied `checkMiddleware()` or `checkOrThrow()` throws `data('Forbidden', { status: 403 })`. React Router renders it in the nearest `ErrorBoundary`:
+A denied `checkMiddleware()` or `checkOrThrow()` throws `data('Forbidden', { status: 403 })`, rendered in the nearest `ErrorBoundary`:
 
 ```tsx
 import { isRouteErrorResponse } from 'react-router'
@@ -149,7 +138,6 @@ export const permix = createPermix<PermissionsDefinition>({
   onForbidden: ({ request, path }) => {
     const params = new URLSearchParams({ from: new URL(request.url).pathname })
 
-    // `path` is `null` for callback checks.
     if (path) {
       params.set('denied', path)
     }
@@ -159,7 +147,7 @@ export const permix = createPermix<PermissionsDefinition>({
 })
 ```
 
-The handler receives `request`, `context`, the checked `path` (`null` for callback checks) and its `data`. It must throw synchronously, so `checkOrThrow()` throws inside your loader: an `async` callback, or one that returns a promise, is a type error, and a promise returned anyway (for example from an `any`-typed callback) throws a `PermixError`. If it returns instead of throwing, Permix still throws the `403`, so a denied request never reaches the route.
+The handler receives `request`, `context`, the checked `path` (`null` for callback checks) and its `data`. It must throw synchronously, so `checkOrThrow()` throws inside your loader: an `async` callback, or one returning a promise, is a type error, and a promise returned anyway (e.g. from an `any`-typed callback) throws a `PermixError`. If it returns without throwing, Permix still throws the `403`, so a denied request never reaches the route.
 
 ## Hydration
 
@@ -178,7 +166,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 
 To avoid loading the session twice, have an auth middleware store the user in a router context before `setupMiddleware()` runs, and read it with `context.get(userContext)` in both the setup callback and the loader.
 
-Then provide a client instance. The root component also renders on the server, so create the instance in `useState`, not at module level. That gives one instance per request during SSR and one per browser tab:
+The root component also renders on the server, so create the client instance in `useState`, not at module level: one instance per request during SSR, one per browser tab:
 
 ```tsx title="app/root.tsx"
 import { createPermix as createClientPermix } from 'permix'
@@ -192,8 +180,7 @@ export default function App({ loaderData }: Route.ComponentProps) {
     createClientPermix<PermissionsDefinition>()
   )
 
-  // Hydrated rules are plain booleans. `setup()` restores function rules such
-  // as `post.update` and marks the instance ready. It runs again when the root
+  // Restores function rules such as `post.update`; runs again when the root
   // loader revalidates.
   useLayoutEffect(() => {
     clientPermix.setup(rulesFor(loaderData.session))
@@ -217,11 +204,11 @@ export default function App({ loaderData }: Route.ComponentProps) {
   error UI, or give child routes their own `ErrorBoundary`.
 </Callout>
 
-After a successful action, such as signing in or out, React Router revalidates the root loader. The new `loaderData` runs `setup()` again with the new session; `PermixHydrate` ignores the new state, because once the instance is ready, rules from `setup()` win. If the root route sets `shouldRevalidate`, return `true` after auth changes, or permissions stay stale.
+After a successful action, such as signing in or out, React Router revalidates the root loader and the new `loaderData` reruns `setup()` ([Hydration guide](/docs/guide/hydration)). If the root route sets `shouldRevalidate`, return `true` after auth changes, or permissions stay stale.
 
 ## Use on the client
 
-Pass the helper from `app/lib/permix.ts` to `usePermix` and `createComponents`. It only supplies the definition type; checks run against the instance from the nearest `PermixProvider`:
+Pass the helper from `app/lib/permix.ts` to `usePermix` and `createComponents`. It only supplies the definition type; checks run against the nearest `PermixProvider` instance:
 
 ```tsx title="app/components/post-actions.tsx"
 import { createComponents, usePermix } from 'permix/react'
@@ -249,7 +236,7 @@ Client checks only change what the user sees. Enforce every permission on the se
 
 ## Data and SPA mode
 
-Without a server, keep one client instance for both components and routes. Set it on `permix.context` in `getContext`, which runs for every navigation and fetcher call:
+Without a server, use one client instance for components and routes; `checkMiddleware()` works as client middleware too. Set it on `permix.context` in `getContext`, which runs for every navigation and fetcher call:
 
 ```tsx title="src/main.tsx"
 import { createPermix as createClientPermix } from 'permix'
@@ -297,7 +284,7 @@ Call `clientPermix.setup()` again when the session changes.
 
 ### Client middleware in framework mode
 
-`clientMiddleware` and `clientLoader` read the instance from `getContext`, so it must be the same browser instance that `App` hydrates and sets up. Create it in a `.client` module, which React Router leaves out of the server bundle:
+`clientMiddleware` and `clientLoader` read the instance from `getContext`, so it must be the same browser instance `App` hydrates and sets up. Create it in a `.client` module, which React Router leaves out of the server bundle:
 
 ```ts title="app/lib/permix.client.ts"
 import { createPermix as createClientPermix } from 'permix'
@@ -335,25 +322,4 @@ const [clientPermix] = useState(
 )
 ```
 
-`App` sets the instance up in a layout effect, after the first render. A `clientLoader` with `hydrate = true` or client middleware that runs during the initial hydration runs before that, so check `isReady()` there, or call `clientPermix.setup()` in `entry.client.tsx` before hydrating.
-
-## Hooks
-
-Register hooks on the helper with `permix.hook()`. They fire for every request's instance: `setup` and `ready` once per request, and `check` on every check. `hookOnce` fires for the first request only. See the [Events guide](/docs/guide/events).
-
-## API
-
-`createPermix<D>({ onForbidden? })` returns:
-
-| Member | Description |
-| --- | --- |
-| `setupMiddleware(rules \| ({ request, context, params, url, pattern }) => rules)` | Middleware that creates the request's instance and stores it in `context`. |
-| `checkMiddleware(...args)` | Middleware that throws `403` (or `onForbidden`) when the check fails. Works as server and client middleware. |
-| `checkOrThrow({ request, context }, ...args)` | Check in a loader or action and throw `403` (or `onForbidden`) when it fails. |
-| `get(context)` | The request's core [`Permix`](/docs/guide/instance) instance, or `null`. |
-| `getOrThrow(context)` | Like `get`, but throws `PermixNotFoundError`. |
-| `getRules(context)` | The request's rules, or `null`. |
-| `dehydrate(context)` | Serialize the request's rules for `PermixHydrate`. |
-| `context` | The React Router context that holds the instance. Set it in `getContext` for client-only routing. |
-| `template(rules)` | Create a reusable rule set; see [Templates](/docs/guide/template). |
-| `hook(name, fn)` / `hookOnce(name, fn)` | Listen to `setup`, `ready` or `check` on every request, or the first one only. |
+`App` sets the instance up in a layout effect, after the first render. A `clientLoader` with `hydrate = true` or client middleware running during initial hydration runs before that, so check `isReady()` there, or call `clientPermix.setup()` in `entry.client.tsx` before hydrating.

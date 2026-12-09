@@ -453,7 +453,7 @@ describe('denied requests with async onSend hooks', () => {
 
     expect(response.statusCode).toBe(403)
     expect(handlerRuns()).toBe(0)
-    // The default 403 is sent once, not re-sent while `onSend` is pending.
+    // Default 403 sent once, not again while `onSend` is pending.
     expect(onSendRuns()).toBe(1)
   })
 
@@ -500,7 +500,7 @@ describe('setup hook option', () => {
     }
   }
 
-  // Route-level `onRequest` auth, as with `onRequest: [app.authenticate]`.
+  // Route-level auth, like `onRequest: [app.authenticate]`.
   async function authenticate(request: FastifyRequest) {
     Object.assign(request, {
       user: { role: String(request.headers['x-role'] ?? 'guest') },

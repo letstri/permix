@@ -38,9 +38,8 @@ export interface RouterContext {
   permix: PermixInstance
 }
 
-// One source of truth for the rules: `src/start.ts` sets them up per request on
-// the server, and the client re-applies them after `hydrate()` (which only
-// restores booleans) so function rules like `post.update` keep working.
+// Single rules source: `src/start.ts` sets them per request on the server; the client
+// re-applies them after `hydrate()` (booleans only) so function rules like `post.update` work.
 export function rulesFor(
   session: Session | null
 ): Rules<PermissionsDefinition> {

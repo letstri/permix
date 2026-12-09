@@ -159,8 +159,7 @@ describe('components', () => {
           ),
       })
 
-    // Server: a render-local instance renders `state`, whatever the
-    // provider's instance holds.
+    // Server: a render-local instance renders `state`, ignoring the provider's.
     vi.stubGlobal('window', undefined)
     let html: string
     try {
@@ -175,7 +174,7 @@ describe('components', () => {
     }
     expect(html).toContain('<span>true</span>')
 
-    // Browser: the instance is set up before hydration.
+    // Browser: instance set up before hydration.
     const permix = createPermix<Definition>()
     permix.setup({ post: { create: false } })
     const container = document.createElement('div')
@@ -196,11 +195,11 @@ describe('components', () => {
       app.unmount()
     })
 
-    // The hydration pass matched the server markup.
+    // Hydration matched server markup.
     expect(warn).not.toHaveBeenCalled()
     expect(error).not.toHaveBeenCalled()
 
-    // Then `setup()` won, also over later `state` updates.
+    // `setup()` wins, also over later `state` updates.
     await nextTick()
     expect(container.textContent).toBe('false')
     state.value = { post: { create: true } }
@@ -408,7 +407,6 @@ describe('components', () => {
     expect(wrapper.html()).not.toContain(defaultText)
     expect(wrapper.html()).toContain(otherwiseText)
 
-    // Update permission to false
     permix.setup({
       post: {
         create: false,

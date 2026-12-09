@@ -10,7 +10,7 @@ v4 replaces entity config objects with action lists and dot paths, rewrites `che
 permix@^4
 ```
 
-v4 is built with TypeScript 6. Your app doesn't need the same version, but upgrade TypeScript if you hit inference issues.
+v4 is built with TypeScript 6. Your app needn't match, but upgrade TypeScript if inference breaks.
 
 ## Quick reference
 
@@ -26,12 +26,12 @@ v4 is built with TypeScript 6. Your app doesn't need the same version, but upgra
 | `<Check entity="post" action="edit" />` | `<Check path="post.edit" />` |
 | `checkMiddleware('post', 'create')` | `checkMiddleware('post.create')` |
 | `check()` before `setup()`: logs + returns `false` | `check()` before rules exist: throws `PermixNotReadyError` |
-| `hydrate()` + `isReady()` | Still `false` until `setup()`; hydrated booleans are `check()`-able in both versions |
+| `hydrate()` then `isReady()` | Unchanged: `false` until `setup()`; hydrated booleans are `check()`-able |
 | Invalid / missing path: logs + `false` | `PermixRuleNotDefinedError` thrown |
 | `checkAsync()` on core instance | Removed: use `isReadyAsync()` then `check()` |
 | tRPC/oRPC `forbiddenError` option | `onForbidden` on `createPermix({ ... })` |
 
-`setup()`, `template()`, `dehydrate()`, `hook()`, `isReady()` and `isReadyAsync()` still exist, with changed types and some changed semantics.
+`setup()`, `template()`, `dehydrate()`, `hook()`, `isReady()` and `isReadyAsync()` remain, with changed types and some changed semantics; `isReadyAsync()` now resolves to `void`. Errors are typed classes instead of logs; see [Check errors](/docs/guide/check#errors).
 
 ## 1. Permission definitions
 
@@ -62,7 +62,7 @@ export const permix = createPermix<{
 }>()
 ```
 
-New in v4, nested trees and flat definitions:
+New in v4: nested trees and flat definitions.
 
 ```ts
 createPermix<{
@@ -96,24 +96,11 @@ See the [Instance guide](/docs/guide/instance) for `MergePermix`, `ValidateDefin
 
 ## 2. `check()` calls
 
-```diff
--permix.check('post', 'read')
--permix.check('post', 'edit', post)
-+permix.check('post.read')
-+permix.check('post.edit', post)
-
--permix.check('post', 'all')
--permix.check('post', 'any')
-+permix.check('post.~all')
-+permix.check('post.~any')
-
--permix.check('post', ['read', 'update'])
-+permix.check(c => c('post.read') && c('post.update'))
-```
+Replace `(entity, action)` arguments with dot paths, and action arrays with callbacks, as in the [quick reference](#quick-reference).
 
 New: tree-wide `permix.check('~all')` / `permix.check('~any')`, and callbacks with any logic, e.g. `permix.check((c) => c('post.delete') || c('admin.override'))`. See the [Check guide](/docs/guide/check).
 
-`checkAsync()` is removed; await readiness instead:
+`checkAsync()` is removed; await readiness:
 
 ```diff
 -const allowed = await permix.checkAsync('post', 'read')
@@ -121,7 +108,7 @@ New: tree-wide `permix.check('~all')` / `permix.check('~any')`, and callbacks wi
 +const allowed = permix.check('post.read')
 ```
 
-Get path types from the instance instead of duplicating the schema:
+Get path types from the instance instead of repeating the schema:
 
 ```ts
 type PermissionPath = typeof permix.$inferPath
@@ -136,9 +123,7 @@ React, Vue, Solid, and Svelte use one `path` prop instead of `entity` + `action`
 +<Check path="post.edit" data={post}>
    ...
  </Check>
-```
 
-```diff
 -const canEdit = check('post', 'edit', post)
 +const canEdit = check('post.edit', post)
 ```
@@ -155,22 +140,15 @@ if (!isReady) {
 const canEdit = check('post.edit', post)
 ```
 
-Hydrated booleans can be checked before `isReady` is `true`, but still call `setup()` on the client to restore function rules and mark the instance ready. See [React](/docs/integrations/react), [Vue](/docs/integrations/vue), [Solid](/docs/integrations/solid), [Svelte](/docs/integrations/svelte) (new in v4).
+Hydrated booleans are checkable before `isReady` is `true`; still call `setup()` on the client to restore function rules and mark the instance ready. See [React](/docs/integrations/react), [Vue](/docs/integrations/vue), [Solid](/docs/integrations/solid), [Svelte](/docs/integrations/svelte) (new in v4).
 
-- `PermixHydrate` only hydrates until `setup()` runs. Once the instance is ready, a new `state` is ignored instead of replacing the rules from `setup()`, so you no longer need to re-run `setup()` with the state in its dependencies. Call `setup()` again when permissions change, such as on sign-in.
-- `<Check>` types `data` from the action at `path`: it is required for `required: true` actions and a type error for actions without a `type`.
+- `PermixHydrate` only hydrates until `setup()` runs. Once ready, a new `state` is ignored instead of replacing `setup()` rules, so `setup()` no longer needs the state in its dependencies. Call `setup()` again when permissions change, e.g. on sign-in.
+- `<Check>` types `data` from the action at `path`: required for `required: true` actions, a type error for actions without a `type`.
 - `permix/svelte` no longer exports a standalone `Check`; use `createComponents(permix)`. Vue's `<Check>` `path` no longer accepts a callback (the prop is a string).
 
 ## 4. Hydration and ready state
 
-Serialization is unchanged: functions become `false` in JSON.
-
-|  | v3 | v4 |
-| --- | --- | --- |
-| `isReady()` after `hydrate()` only | `false` (until `setup()` on the client) | `false` (until `setup()`) |
-| `check()` after `hydrate()` only | Works for hydrated booleans | Works for hydrated booleans |
-| `check()` before any rules | `false` + console error | `PermixNotReadyError` |
-| `dehydrate()` before rules | Throws generic `Error` | `PermixNotReadyError` |
+Serialization is unchanged: functions become `false` in JSON. `dehydrate()` with no rules throws `PermixNotReadyError` instead of a generic `Error`.
 
 ```ts
 permix.hydrate(serverState) // isReady() === false
@@ -180,23 +158,13 @@ permix.setup(getClientRules(user)) // isReady() === true, function rules restore
 
 `hydrate()` fires the `setup` hook; there is no `hydrate` hook, so move `hook('hydrate', ...)` listeners to `hook('setup', ...)`. See [Hydration](/docs/guide/hydration), [Ready state](/docs/guide/ready), [Next.js](/docs/integrations/next), [TanStack Start](/docs/integrations/tanstack-start).
 
-## 5. Errors
-
-v4 throws typed errors instead of logging and returning `false`:
-
-| Error | When |
-| --- | --- |
-| `PermixNotReadyError` | `check()` or `dehydrate()` when no rules exist yet |
-| `PermixRuleNotDefinedError` | Path not in schema or rule missing (`error.path`) |
-| `PermixNotFoundError` | Server integration: Permix missing from request context |
+## 5. Server integrations
 
 Custom `onForbidden` handlers receive `{ path, data?, ... }` instead of `{ entity, actions, ... }`.
 
-## 6. Server integrations
-
 ### tRPC / oRPC
 
-v3's adapter `setup(rules)` returned a request-scoped `{ check, dehydrate }`. v4 uses `setupContext(rules)`, which returns `{ [contextKey]: PermixInstance }`, and an optional `.contextKey('name')`:
+v3's adapter `setup(rules)` returned a request-scoped `{ check, dehydrate }`. v4 uses `setupContext(rules)`, returning `{ [contextKey]: PermixInstance }`, plus optional `.contextKey('name')`:
 
 ```diff
  import { createPermix } from 'permix/trpc'
@@ -226,54 +194,24 @@ v3's adapter `setup(rules)` returned a request-scoped `{ check, dehydrate }`. v4
 ```
 
 - `forbiddenError` becomes `onForbidden` on `createPermix({ onForbidden })`. It receives the checked permission as `path` and the procedure path as `procedurePath`, and must throw or return the result of `next()`. Type its `ctx` (tRPC) or `context` (oRPC) with `createPermix<Definition, Context>()`.
-- `.contextKey('name')` returns a new, independent factory instead of changing the one you call it on. Hooks don't carry over, so register them on the returned factory.
+- `.contextKey('name')` returns a new, independent factory instead of mutating the current one. Hooks don't carry over; register them on the returned factory.
 - The context value is a full instance (`check`, `dehydrate`, `setup`, `template`, …).
 
 See [tRPC](/docs/integrations/trpc) and [oRPC](/docs/integrations/orpc).
 
 ### Express, Hono, Fastify, Elysia, Node
 
-Update definitions and use dot paths in `checkMiddleware`. `setupMiddleware` takes rules or a callback:
+Update definitions and use dot paths in `checkMiddleware`. `setupMiddleware` takes rules or a callback; its arguments and registration differ per adapter, see [Express](/docs/integrations/express), [Hono](/docs/integrations/hono), [Fastify](/docs/integrations/fastify), [Elysia](/docs/integrations/elysia) and [Node](/docs/integrations/node). `.contextKey('name')` works as in tRPC/oRPC.
 
-```ts
-// Express
-app.use(permix.setupMiddleware({ post: { read: true } }))
-// or
-app.use(
-  permix.setupMiddleware(async ({ req }) => ({
-    post: { read: req.user.isAdmin },
-  }))
-)
-```
-
-The callback argument and the registration differ per adapter:
-
-| Adapter | Register setup                                                    |
-| ------- | ----------------------------------------------------------------- |
-| Express | `app.use(permix.setupMiddleware(({ req, res }) => …))`            |
-| Hono    | `app.use(permix.setupMiddleware(({ c }) => …))`                   |
-| Fastify | `app.register(permix.setupMiddleware(({ request, reply }) => …))` |
-| Elysia  | `app.onBeforeHandle(permix.setupMiddleware(({ context }) => …))`  |
-| Node    | `permix.setupMiddleware(({ req, res }) => …)(req, res, next)`     |
-
-- Express and Node setup callbacks receive `{ req, res }` without `next`: Permix calls `next()` once the rules resolve.
-- Node passes every error to `next(error)`, as Express does: a missing setup, a throwing setup callback, rule or `onForbidden`.
-- `.contextKey('name')` returns a new, independent factory instead of changing the one you call it on. Hooks don't carry over, so register them on the returned factory.
-- Fastify resolves rules in `onRequest` by default; pass `{ hook: 'preValidation' }` or `{ hook: 'preHandler' }` as the second argument when auth is a route-level hook or rules need `request.body`.
-- Hono types `c` with your app's `Env` when you pass it: `createPermix<Definition, AppEnv>()` or `setupMiddleware<AppEnv>(...)`.
-- Elysia hooks also work as `onBeforeHandle({ as: 'scoped' }, ...)`, for setting Permix up in a plugin.
-
-See [Express](/docs/integrations/express), [Hono](/docs/integrations/hono), [Fastify](/docs/integrations/fastify), [Elysia](/docs/integrations/elysia) and [Node](/docs/integrations/node).
-
-For Web Standard `Request` / `Response` handlers, use [`permix/server`](/docs/integrations/server).
+For Web Standard `Request` / `Response` handlers: [`permix/server`](/docs/integrations/server).
 
 ### Better Auth
 
-The v3 Better Auth plugin is removed: no `permixPlugin`, `permixClient`, `createPermix<Definition, Session>` or `/permix/permissions` endpoint. Resolve the session where your adapter sets up rules instead: `setupMiddleware` for most server adapters, `setupContext` for tRPC and oRPC, and the rules function you pass to `createPermix(rules)` for `permix/next`. For Better Auth access control roles, `createRoleRules(ac, roles)` from `permix/better-auth` replaces `roleToRules()`. See [Better Auth](/docs/integrations/better-auth).
+The v3 Better Auth plugin is removed: no `permixPlugin`, `permixClient`, `createPermix<Definition, Session>` or `/permix/permissions` endpoint. Resolve the session where your adapter sets up rules: `setupMiddleware` for most server adapters, `setupContext` for tRPC and oRPC, the `createPermix(rules)` rules function for `permix/next`. For Better Auth access control roles, `createRoleRules(ac, roles)` from `permix/better-auth` replaces `roleToRules()`. See [Better Auth](/docs/integrations/better-auth).
 
-## 7. New packages
+## 6. New packages
 
-Optional; migrate the core API first.
+Optional; migrate core first.
 
 | Import                  | Use case                                    |
 | ----------------------- | ------------------------------------------- |
@@ -288,22 +226,3 @@ Optional; migrate the core API first.
 | `permix/better-auth`    | Rules from Better Auth access control roles |
 
 See the [examples](https://github.com/letstri/permix/tree/main/examples).
-
-## Checklist
-
-1. Bump `permix` to v4.
-2. Convert `{ action, dataType, dataRequired }` to action tuples and specs.
-3. Replace `check('entity', 'action')` with dot paths, and arrays with callbacks.
-4. Use `path="entity.action"` on `<Check>` and gate on `isReady` before `check()`.
-5. After `hydrate()`, call `setup()` for function rules; replace `hook('hydrate')` with `hook('setup')`.
-6. tRPC/oRPC: `setupContext`, dot-path `checkMiddleware`, `onForbidden`.
-7. Replace the v3 [Better Auth](#better-auth) plugin with adapter middleware and `createRoleRules`, if used.
-8. Run your typecheck and tests.
-
-## What stayed the same
-
-- `setup()` rules: nested objects with boolean or function values.
-- `template()` for reusable rule sets.
-- `dehydrate()` / `hydrate()` for SSR.
-- `hook('setup')` / `hook('ready')` and `isReady()` / `isReadyAsync()` (`isReadyAsync()` now resolves to `void`).
-- Function rules for [ReBAC](/docs/guide/rebac).

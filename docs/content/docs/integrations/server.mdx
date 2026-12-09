@@ -4,7 +4,7 @@ description: Check permissions in web-standard fetch servers
 icon: RiServerLine
 ---
 
-`permix/server` gives you `(req, next) => Response` middleware for any runtime built on the web-standard `Request` and `Response`. It matches the [srvx](https://srvx.h3.dev) `middleware` shape but does not depend on srvx.
+`permix/server` provides `(req, next) => Response` middleware for any runtime using web-standard `Request` and `Response`. It matches the [srvx](https://srvx.h3.dev) `middleware` shape without depending on srvx.
 
 ## Setup
 
@@ -42,7 +42,7 @@ serve({
 })
 ```
 
-`setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work in the setup callback.
+`checkMiddleware` takes [`check`](/docs/guide/check)'s arguments; `get(req)`, `getOrThrow(req)`, `getRules(req)` and `.contextKey()` follow the [shared adapter API](/docs/integrations/custom#server-integration). If `setupMiddleware` has not run, `checkMiddleware`'s promise rejects with `PermixNotFoundError`. A string key must not clash with a read-only `Request` property: `contextKey('url')` makes `setupMiddleware` throw a `PermixError`.
 
 ## Check in a handler
 
@@ -61,20 +61,6 @@ async function fetch(req: Request) {
 }
 ```
 
-`get(req)` returns `null` when `setupMiddleware` has not run; `getOrThrow(req)` throws `PermixNotFoundError` instead. `getRules(req)` returns the request's rules, or `null`.
-
-## Request key
-
-The instance is stored on the `Request` under a unique `Symbol('permix')` per factory, and `permix.key` returns the key. `.contextKey('name')` returns a new, independent factory that uses a string key instead; the original keeps its own key. Hooks don't carry over, so call `.contextKey()` first and register hooks on the factory it returns:
-
-```ts
-const permix = createPermix<Definition>().contextKey('permix')
-```
-
-A string key must not clash with a `Request` property: with a read-only one such as `contextKey('url')`, `setupMiddleware` throws a `PermixError`.
-
-When `setupMiddleware` has not run for the request, the promise returned by `checkMiddleware` rejects with `PermixNotFoundError`.
-
 ## Forbidden response
 
 A denied `checkMiddleware` responds with `403` and `{ error: 'Forbidden' }`. Pass `onForbidden` to return your own `Response`:
@@ -86,15 +72,11 @@ const permix = createPermix<Definition>({
 })
 ```
 
-The handler receives `req`, `next` (return `next()` to let the request through anyway), the checked `path` (`null` for callback checks) and its `data`. It may also return nothing: any value that isn't a `Response` (such as `undefined`) sends the default `403`.
-
-## Hooks
-
-Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` fires on every check, and `hookOnce` fires for the first request only. See [Events](/docs/guide/events).
+The handler receives `req`, `next` (return `next()` to let the request through anyway), the checked `path` and its `data`. Any return value that isn't a `Response` (such as `undefined`) sends the default `403`.
 
 ## Without srvx
 
-Chain the middlewares by hand, passing each one as the `next` of the previous:
+Chain the middlewares by hand, each as the previous one's `next`:
 
 ```ts
 const setup = permix.setupMiddleware({

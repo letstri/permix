@@ -16,36 +16,30 @@ type TrpcMiddlewareOptions<Context, Meta> = Parameters<
   TRPCMiddlewareFunction<Context, Meta, object, object, unknown>
 >[0]
 
-/** What a tRPC middleware's `next()` resolves to. */
+/** Resolved value of a tRPC middleware's `next()`. */
 export type TrpcMiddlewareResult = Awaited<
   ReturnType<TrpcMiddlewareOptions<object, object>['next']>
 >
 
-/**
- * Parameters passed to `onForbidden`. `Context` and `Meta` are the second and
- * third type arguments of {@link createPermix}.
- */
+/** `onForbidden` params. `Context`/`Meta`: {@link createPermix} type args. */
 export interface TrpcForbiddenParams<
   D extends Definition,
   Context extends object = Record<string, unknown>,
   Meta extends object = object,
 > extends CheckContext<D> {
-  /** The procedure's context. */
   ctx: Context
-  /** The procedure type: `'query'`, `'mutation'` or `'subscription'`. */
   type: TRPCProcedureType
-  /** The procedure's path, such as `'post.byId'`. */
+  /** E.g. `'post.byId'`. */
   procedurePath: string
-  /** The input, as the validators that ran before this middleware left it. */
+  /** Input as left by preceding validators. */
   input: unknown
-  /** Reads the input as the client sent it, before any validator ran. */
+  /** Input as sent by the client, before validation. */
   getRawInput: () => Promise<unknown>
   meta: Meta | undefined
-  /** Aborts when the client cancels the request or disconnects. */
+  /** Aborts on client cancel or disconnect. */
   signal: AbortSignal | undefined
-  /** The index of this call in a batch request. */
   batchIndex: number
-  /** Runs the procedure anyway. Return its result to let the request through. */
+  /** Runs the procedure anyway; return its result to allow the request. */
   next: TrpcMiddlewareOptions<Context, Meta>['next']
 }
 
@@ -55,10 +49,8 @@ export interface PermixOptions<
   Meta extends object = object,
 > {
   /**
-   * Called when `checkMiddleware` denies a request. Throw your own error, or
-   * return the result of `next()` to let the request through. Any other
-   * return value (including `undefined`) throws the default `FORBIDDEN`
-   * error.
+   * Called on denial. Throw your own error or return `next()`'s result to
+   * allow; any other return (incl. `undefined`) throws `FORBIDDEN`.
    */
   onForbidden?: (
     params: TrpcForbiddenParams<D, Context, Meta>
@@ -69,10 +61,9 @@ type TrpcContext<D extends Definition, Key extends string> = {
   [P in Key]: PermixCore<D>
 }
 /**
- * The context `checkMiddleware` requires: the Permix slot plus the `Context`
- * `onForbidden` is typed with. The default `Record<string, unknown>` adds
- * nothing (intersecting it would reject procedures whose context is an
- * interface), so any procedure accepts the default factory's middleware.
+ * Permix slot plus `onForbidden`'s `Context`. The default
+ * `Record<string, unknown>` adds nothing (intersecting it would reject
+ * interface contexts), so the default middleware fits any procedure.
  */
 type TrpcRequiredContext<
   D extends Definition,
@@ -117,8 +108,7 @@ function buildPermix<
         return await opts.next()
       }
 
-      // Only a result produced by `next()` lets the request through; any
-      // other return value falls back to the default FORBIDDEN error.
+      // Only `next()`'s result allows; anything else falls back to FORBIDDEN.
       const notCalled = Symbol('notCalled')
       let nextResult: unknown = notCalled
       const { path: procedurePath, next, ...rest } = opts
@@ -159,10 +149,7 @@ function buildPermix<
   })
 }
 
-/**
- * Return type of {@link createPermix}. `Key` is the context key the instance
- * is stored under (`'permix'` unless set with `.contextKey()`).
- */
+/** {@link createPermix} return type; `Key` = context key (default `'permix'`). */
 export type TrpcPermix<
   D extends Definition,
   Key extends string = 'permix',
@@ -170,10 +157,8 @@ export type TrpcPermix<
   Meta extends object = object,
 > = ReturnType<typeof buildPermix<D, Key, Context, Meta>> & {
   /**
-   * Returns a new, independent factory that stores the instance under
-   * `newKey` (its literal type is inferred). The original factory keeps its
-   * key. Options carry over; hooks registered on the original do not, so call
-   * `.contextKey()` before registering hooks.
+   * New independent factory storing the instance under `newKey` (literal
+   * inferred). Options carry over, hooks don't: call before registering hooks.
    */
   contextKey: <const NewKey extends string>(
     newKey: NewKey
@@ -196,41 +181,8 @@ function createFactory<
 }
 
 /**
- * Create a middleware factory that wires Permix into tRPC procedures.
- *
- * Use `.contextKey('name')` to get a factory with a custom context key (its
- * literal type is inferred automatically). Defaults to `'permix'`. It returns a
- * new factory, so call it before registering hooks.
- *
- * Pass your tRPC context type (and meta type) as the second (and third) type
- * argument to type `ctx` (and `meta`) in `onForbidden`.
- *
- * @example
- * ```ts
- * import { initTRPC } from '@trpc/server'
- * import { createPermix } from 'permix/trpc'
- *
- * const permix = createPermix<{
- *   post: ['create', 'read']
- * }>()
- *
- * const t = initTRPC.context<Context>().create()
- *
- * const trpc = t.procedure
- *   .use(({ next }) => {
- *     return next({
- *       ctx: permix.setupContext({
- *         post: { create: true },
- *       }),
- *     })
- *   })
- *
- * export const router = trpc.router({
- *   createPost: trpc
- *     .use(permix.checkMiddleware('post.create'))
- *     .mutation(({ ctx }) => { ... }),
- * })
- * ```
+ * tRPC middleware factory. Context key defaults to `'permix'` (see
+ * `.contextKey()`). 2nd/3rd type args type `ctx`/`meta` in `onForbidden`.
  *
  * @link https://permix.letstri.dev/docs/integrations/trpc
  */

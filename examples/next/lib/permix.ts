@@ -17,8 +17,7 @@ export type PermissionsDefinition = ValidateDefinition<{
   ]
 }>
 
-// Shared with client components, so no server-only imports here. The server
-// helper lives in `lib/permix.server.ts`.
+// Shared with client components: no server-only imports (see `lib/permix.server.ts`).
 export const adminTemplate = createTemplate<PermissionsDefinition>({
   post: { create: true, read: true, update: true, delete: true },
 })
@@ -27,8 +26,7 @@ export const guestTemplate = createTemplate<PermissionsDefinition>({
   post: { create: false, read: true, update: false, delete: false },
 })
 
-// One source of truth for the rules, used by the server helper and by the
-// client setup in `app/providers.tsx`, so server and client checks agree.
+// Single rules source for the server helper and `app/providers.tsx`, so checks agree.
 export function rulesFor(
   session: Session | null
 ): Rules<PermissionsDefinition> {

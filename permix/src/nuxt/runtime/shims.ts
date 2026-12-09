@@ -1,8 +1,6 @@
-// Virtual modules provided by Nuxt / Nitro and by the Permix module at build
-// time. Declared loosely here so the runtime compiles inside the package.
-//
-// A `.ts` script, not `.d.ts`: `scripts/build-svelte.ts` deletes every `.d.ts`
-// under `src/`. Nothing imports it, so it never reaches `dist`.
+// Loose types for Nuxt/Nitro/Permix virtual modules so the runtime compiles
+// in the package. `.ts`, not `.d.ts`: `scripts/build-svelte.ts` deletes every
+// `.d.ts` in `src/`. Unimported, so never in `dist`.
 
 // oxlint-disable-next-line no-unused-vars -- merges into the global `ImportMeta`
 interface ImportMeta {

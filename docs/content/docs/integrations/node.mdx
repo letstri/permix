@@ -4,7 +4,7 @@ description: Check permissions in a plain Node.js HTTP server
 icon: RiNodejsLine
 ---
 
-`permix/node` gives you `(req, res, next)` middleware for a plain `node:http` server. With Express or Hono, use the [Express](/docs/integrations/express) or [Hono](/docs/integrations/hono) integration instead.
+`permix/node` provides `(req, res, next)` middleware for a plain `node:http` server. For Express or Hono, use the [Express](/docs/integrations/express) or [Hono](/docs/integrations/hono) integration.
 
 ## Setup
 
@@ -65,11 +65,9 @@ http
   .listen(3000)
 ```
 
-The setup callback receives `req` and `res`; Permix calls `next()` itself once the rules resolve. `setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work in the setup callback. `next` may be async: both middlewares await it.
+The setup callback receives `req` and `res`; Permix calls `next()` once the rules resolve. `next` may be async; both middlewares await it. `checkMiddleware` takes [`check`](/docs/guide/check)'s arguments; `get(req)`, `getOrThrow(req)`, `getRules(req)` and `.contextKey()` follow the [shared adapter API](/docs/integrations/custom#server-integration).
 
-Every error goes to `next(error)`, as in Express: a `PermixNotFoundError` when `setupMiddleware` has not run for the request, and anything the setup callback, a rule or `onForbidden` throws or rejects with (a falsy value such as `undefined` arrives wrapped in a `PermixError`, with the value as its `cause`). Check the argument of `next` before serving the route. Permix calls `next` once per middleware and doesn't catch errors thrown by `next` itself: those reject the returned promise.
-
-`getRules(req)` returns the current rules for the request, or `null` when `setupMiddleware` has not run.
+Every error goes to `next(error)`, as in Express: `PermixNotFoundError` when `setupMiddleware` has not run, and anything the setup callback, a rule or `onForbidden` throws or rejects with (a falsy value such as `undefined` arrives wrapped in a `PermixError` with the value as `cause`). Check `next`'s argument before serving the route. Permix calls `next` once per middleware and doesn't catch errors thrown by `next` itself; those reject the returned promise.
 
 ## Check in a handler
 
@@ -83,11 +81,9 @@ if (!permix.getOrThrow(req).check('post.update', post)) {
 }
 ```
 
-`get(req)` returns `null` when `setupMiddleware` has not run; `getOrThrow(req)` throws `PermixNotFoundError` instead.
-
 ## Forbidden response
 
-A denied `checkMiddleware` responds with `403` and `{ error: 'Forbidden' }` as JSON. Pass `onForbidden` to change it:
+A denied `checkMiddleware` responds with `403` and JSON `{ error: 'Forbidden' }`. Pass `onForbidden` to change it:
 
 ```ts
 const permix = createPermix<Definition>({
@@ -99,8 +95,4 @@ const permix = createPermix<Definition>({
 })
 ```
 
-The handler receives `req`, `res`, `next`, the checked `path` (`null` for callback checks) and its `data`. Permix never calls `next()` after a denial, so your `onForbidden` must end the response: if it doesn't, the request hangs until the client times out. When it forwards with `next(error)`, the middleware waits for that call to settle, even if `onForbidden` doesn't return or await it.
-
-## Hooks
-
-Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` fires on every check, and `hookOnce` fires for the first request only. See [Events](/docs/guide/events).
+The handler receives `req`, `res`, `next`, the checked `path` and its `data`. Permix never calls `next()` after a denial; `onForbidden` must end the response, or the request hangs until the client times out. If it forwards with `next(error)`, the middleware waits for that call to settle, even when `onForbidden` doesn't return or await it.

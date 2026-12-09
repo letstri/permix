@@ -8,10 +8,7 @@ import type { Permix, PermixHooks, Rules, RulesPaths } from './permix'
 import { createPermix } from './permix'
 import { createTemplate } from './template'
 
-/**
- * `next(error)` with a falsy `error` reads as success, so a rule or callback
- * that throws `undefined` (or `null`, `0`, `''`) must not be forwarded as is.
- */
+/** Wrap falsy thrown values: `next(error)` treats a falsy `error` as success. */
 export function toNextError(error: unknown): unknown {
   if (error) {
     return error
@@ -21,10 +18,7 @@ export function toNextError(error: unknown): unknown {
   return wrapped
 }
 
-/**
- * Adapter-level hooks plus a factory for per-request instances that forward
- * their `setup`, `ready` and `check` events to them.
- */
+/** Adapter hooks + factory for per-request instances that forward `setup`/`ready`/`check` to them. */
 export function createInstanceFactory<D extends Definition>() {
   const hooks = createHooks<PermixHooks<D>>()
 
@@ -52,10 +46,7 @@ export function createInstanceFactory<D extends Definition>() {
   }
 }
 
-/**
- * Shared core of the server adapters. `read` returns the instance stored on a
- * framework request or context object under `key`.
- */
+/** Shared server-adapter core. `read` gets the instance stored on a request/context under `key`. */
 export function createAdapter<
   D extends Definition,
   Source,
@@ -66,18 +57,12 @@ export function createAdapter<
 ) {
   const { create, hook, hookOnce } = createInstanceFactory<D>()
 
-  /**
-   * Returns the request-scoped Permix instance, or `null` when it was not set
-   * up for this request.
-   */
+  /** Request-scoped instance, or `null` if not set up. */
   function get(source: Source): Permix<D> | null {
     return read(source, resolveKey()) ?? null
   }
 
-  /**
-   * Like `get`, but throws {@link PermixNotFoundError} when the instance is
-   * missing.
-   */
+  /** Like `get`, but throws {@link PermixNotFoundError}. */
   function getOrThrow(source: Source): Permix<D> {
     const instance = get(source)
     if (!instance) {
@@ -101,11 +86,7 @@ export function createAdapter<
     )
   }
 
-  /**
-   * Runs `onForbidden` for a denied check and fails closed: when `handled`
-   * says it produced no denial, `fallback` (the default forbidden response)
-   * runs instead, so the route handler is never reached.
-   */
+  /** Run `onForbidden`; fail closed with `fallback` (default forbidden response) when `handled` says it produced no denial. */
   async function forbid<Params extends object, Result>(
     args: CheckArgs<D>,
     params: Params,

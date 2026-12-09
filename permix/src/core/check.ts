@@ -16,12 +16,7 @@ export type CheckArgs<D extends Definition> =
   | [special: SpecialPath<D>]
   | [callback: (c: CheckerFn<D>) => boolean]
 
-/**
- * Props for the `data` a `<Check>`-style component passes with a path:
- * required when the action is declared with `required: true`, optional when
- * it only has a `type`, and not allowed when it has no `type`. `A` is
- * `DataAtPath<D, P>`; it distributes over a union of paths.
- */
+/** `<Check>` `data` prop for `A = DataAtPath<D, P>`: required if `required: true`, optional if only `type`, else disallowed. Distributes over paths. */
 export type CheckDataProps<A> = [A] extends [never]
   ? { data?: never }
   : A extends [infer T]
@@ -38,14 +33,7 @@ function isSpecialSymbol(value: unknown): value is SpecialSymbol {
   return value === '~any' || value === '~all'
 }
 
-/**
- * Invoke a rule with no check data, treating a thrown error as `false`.
- *
- * `~any`/`~all` aggregation and `dehydrate()` evaluate every rule without an
- * entity. Entity-required validators (e.g. `post => post.authorId === id`)
- * throw on `undefined`, so we treat that as a denied permission instead of
- * letting the whole operation crash.
- */
+/** Call a rule with no data; a throw (e.g. entity-required validator on `undefined`) counts as `false`. Used by `~any`/`~all` and `dehydrate()`. */
 export function callRuleWithoutData(rule: () => unknown): boolean {
   try {
     return Boolean(rule())
@@ -82,8 +70,7 @@ function walk(rules: Rules<any>, path: unknown, data: unknown): boolean {
       if (typeof rule === 'function') {
         return void out.push(callRuleWithoutData(rule))
       }
-      // Malformed rules (`null`, strings, …) from untyped callers count as
-      // denied instead of crashing or recursing forever into a string.
+      // Malformed rules (`null`, strings, …) are denied, not recursed into.
       if (!rule || typeof rule !== 'object') {
         return void out.push(false)
       }
@@ -142,8 +129,7 @@ export function createCheckContext<D extends Definition>(
     return { path: null }
   }
 
-  // Untyped callers can pass a non-string; `check()` then throws
-  // `PermixRuleNotDefinedError`, so don't crash here first.
+  // Non-string from untyped callers: let `check()` throw `PermixRuleNotDefinedError`.
   if (typeof first !== 'string') {
     return { path: first }
   }

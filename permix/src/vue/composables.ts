@@ -5,11 +5,8 @@ import { PermixNotReadyError } from '../core'
 import { usePermixContext } from './context'
 
 /**
- * Access Permix check and readiness state inside a Vue component.
- *
- * Checks run against the instance from the nearest `<PermixProvider>` (or
- * `<PermixHydrate>` during SSR); the `permix` argument only types the result.
- *
+ * `check` and `isReady` in a Vue component. Checks use the nearest
+ * `<PermixProvider>` (or `<PermixHydrate>` in SSR); `permix` only types the result.
  * @link https://permix.letstri.dev/docs/integrations/vue
  */
 export function usePermix<T extends Definition>(
