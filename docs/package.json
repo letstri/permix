@@ -6,35 +6,33 @@
   "sideEffects": false,
   "scripts": {
     "build": "vite build",
-    "check-types": "fumadocs-mdx && tsc --noEmit",
+    "check-types": "tsc --noEmit",
     "dev": "vite dev",
-    "postinstall": "fumadocs-mdx",
     "prebuild": "cd ../permix && pnpm run build",
     "predeploy": "cd ../permix && pnpm run build",
     "preview": "vite preview",
     "start": "node .output/server/index.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
     "@remixicon/react": "^4.9.0",
     "@tanstack/react-router": "^1.171.0",
-    "@tanstack/react-router-devtools": "^1.167.5",
     "@tanstack/react-start": "^1.170.1",
     "@vercel/analytics": "^2.0.1",
-    "fumadocs-core": "^16.20.0",
-    "fumadocs-mdx": "^15.6.6",
+    "fumadocs-core": "^16.20.1",
+    "fumadocs-mdx": "^16.0.1",
     "fumadocs-twoslash": "^4.0.6",
-    "fumadocs-ui": "^16.20.0",
+    "fumadocs-ui": "npm:@fumadocs/base-ui@^16.20.1",
     "mermaid": "^12.4.1",
     "permix": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "use-sync-external-store": "^1.7.0",
-    "vite": "^8.4.1"
+    "shiki": "^4.6.1",
+    "takumi-js": "^2.22.1"
   },
   "devDependencies": {
-    "@orpc/server": "^1.17.3",
     "@tailwindcss/vite": "^4.3.5",
-    "@trpc/server": "^11.36.7",
     "@types/express": "^5.0.6",
     "@types/mdx": "^2.0.14",
     "@types/node": "^26.6.11",
@@ -42,12 +40,10 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "drizzle-orm": "1.0.0-rc.6",
-    "elysia": "^1.4.32",
     "express": "^5",
-    "fastify": "^5.12.8",
-    "hono": "^4.13.23",
-    "nitro": "^3.0.260522-beta",
+    "nitro": "^3.0.261103-rc",
     "tailwindcss": "^4.3.5",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "vite": "^8.4.1"
   }
 }

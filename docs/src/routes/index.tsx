@@ -1,99 +1,168 @@
-import { createFileRoute } from '@tanstack/react-router'
-import { CodeBlock, Pre } from 'fumadocs-ui/components/codeblock'
-import { Tab, Tabs } from 'fumadocs-ui/components/tabs'
+import {
+  RiArrowRightLine,
+  RiCodeSSlashLine,
+  RiGithubFill,
+  RiPuzzle2Line,
+  RiRobot2Line,
+  RiShieldCheckLine,
+} from '@remixicon/react'
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { createServerFn } from '@tanstack/react-start'
+import {
+  CodeBlockTab,
+  CodeBlockTabs,
+  CodeBlockTabsList,
+  CodeBlockTabsTrigger,
+} from 'fumadocs-ui/components/codeblock'
 import { HomeLayout } from 'fumadocs-ui/layouts/home'
 
-import { baseOptions } from '@/lib/layout.shared'
+import { getMDXComponents } from '@/components/mdx'
+import { homeOptions } from '@/lib/layout.shared'
+import { appDescription, githubUrl } from '@/lib/shared'
+import { source } from '@/lib/source'
 
 import InitCode from './-code/init.mdx'
 import SetupCode from './-code/setup.mdx'
 import UsageCode from './-code/usage.mdx'
 
+const integrationsLoader = createServerFn({ method: 'GET' }).handler(() =>
+  source.getPageTree().children.flatMap((node) => {
+    const page = node.type === 'page' ? source.getNodePage(node) : undefined
+
+    return page?.slugs[0] === 'integrations'
+      ? [{ url: page.url, title: page.data.title }]
+      : []
+  })
+)
+
 export const Route = createFileRoute('/')({
   component: Home,
+  loader: () => integrationsLoader(),
 })
 
+const samples = [
+  { value: 'init', title: 'permix.ts', Code: InitCode },
+  { value: 'setup', title: 'setup.ts', Code: SetupCode },
+  { value: 'usage', title: 'usage.ts', Code: UsageCode },
+]
+
+const features = [
+  {
+    icon: RiShieldCheckLine,
+    title: 'Type-safe',
+    description:
+      'Entities and actions come from one typed schema, with autocompletion on every check.',
+  },
+  {
+    icon: RiPuzzle2Line,
+    title: 'Framework agnostic',
+    description:
+      'One core, with adapters for React, Vue, Svelte, Solid and the servers you already run.',
+  },
+  {
+    icon: RiCodeSSlashLine,
+    title: 'Simple DX',
+    description:
+      'Define, set up, check. No classes, no decorators, no runtime schema to keep in sync.',
+  },
+  {
+    icon: RiRobot2Line,
+    title: 'Agent-ready',
+    description:
+      'Agents read every permission from the schema, and the compiler catches the ones they invent.',
+  },
+]
+
+const buttonClass =
+  'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 text-sm transition-colors [&_svg]:size-4'
+
 function Home() {
+  const integrations = Route.useLoaderData()
+  const components = getMDXComponents()
+
   return (
-    <HomeLayout {...baseOptions()}>
-      <div className="min-h-screen py-20">
-        <div className="container mx-auto mb-10 grid grid-cols-1 px-4 sm:px-6 lg:grid-cols-2 lg:px-8">
-          <div className="pt-6 lg:pt-24">
-            <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl md:text-6xl">
-              <span className="block">Permix</span>
+    <HomeLayout {...homeOptions()}>
+      <main className="mx-auto flex w-full max-w-(--fd-layout-width) flex-1 flex-col gap-20 px-4 py-16 md:px-8 md:py-24">
+        <section className="grid items-center gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-16">
+          <div className="flex flex-col items-start gap-6">
+            <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
+              Type-safe permissions for JavaScript
             </h1>
-            <p className="text-fd-muted-foreground mx-auto mt-3 max-w-md text-base sm:text-lg md:mt-5 md:max-w-3xl md:text-xl">
-              A lightweight, framework-agnostic, type-safe permissions
-              management library for client-side and server-side JavaScript
-              applications.
+            <p className="text-fd-muted-foreground max-w-xl text-lg text-pretty">
+              {appDescription}
             </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to="/docs/$"
+                params={{ _splat: 'quick-start' }}
+                className={`${buttonClass} bg-fd-primary text-fd-primary-foreground hover:bg-fd-primary/80`}
+              >
+                Get started
+                <RiArrowRightLine aria-hidden />
+              </Link>
+              <a
+                href={githubUrl}
+                className={`${buttonClass} text-fd-foreground hover:bg-fd-accent`}
+              >
+                <RiGithubFill aria-hidden />
+                GitHub
+              </a>
+            </div>
           </div>
-          <div>
-            <Tabs items={['Init', 'Setup', 'Usage']}>
-              <Tab>
-                <CodeBlock>
-                  <Pre>
-                    <InitCode />
-                  </Pre>
-                </CodeBlock>
-              </Tab>
-              <Tab>
-                <CodeBlock>
-                  <Pre>
-                    <SetupCode />
-                  </Pre>
-                </CodeBlock>
-              </Tab>
-              <Tab>
-                <CodeBlock>
-                  <Pre>
-                    <UsageCode />
-                  </Pre>
-                </CodeBlock>
-              </Tab>
-            </Tabs>
-          </div>
-        </div>
-        <div className="relative z-10 container mx-auto grid gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-4 lg:gap-8">
-          {[
-            {
-              emoji: '🔒',
-              title: 'Type-safe',
-              description:
-                'Permix is built with TypeScript in mind, providing full type safety and autocompletion for your permissions system.',
-            },
-            {
-              emoji: '🌐',
-              title: 'Framework Agnostic',
-              description:
-                'Use Permix with any JavaScript framework or runtime - it works everywhere from React to Node.js.',
-            },
-            {
-              emoji: '🛠️',
-              title: 'Simple DX',
-              description:
-                'Permix provides an intuitive API that makes managing permissions straightforward and easy to understand.',
-            },
-            {
-              emoji: '🤖',
-              title: 'Agent-ready',
-              description:
-                'One typed schema means your AI agents know every permission in place, and the compiler catches the ones they invent.',
-            },
-          ].map((item) => (
+          <CodeBlockTabs defaultValue={samples[0].value} className="my-0">
+            <CodeBlockTabsList>
+              {samples.map((sample) => (
+                <CodeBlockTabsTrigger key={sample.value} value={sample.value}>
+                  {sample.title}
+                </CodeBlockTabsTrigger>
+              ))}
+            </CodeBlockTabsList>
+            {samples.map(({ value, Code }) => (
+              <CodeBlockTab key={value} value={value}>
+                <Code components={components} />
+              </CodeBlockTab>
+            ))}
+          </CodeBlockTabs>
+        </section>
+
+        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {features.map(({ icon: Icon, title, description }) => (
             <div
-              key={item.title}
-              className="border-fd-border bg-fd-card space-y-2 rounded-lg border p-4 shadow-sm sm:rounded-xl sm:p-6 lg:rounded-3xl lg:p-8"
+              key={title}
+              className="bg-fd-card flex flex-col gap-3 rounded-xl p-5 ring ring-(--color-fd-border)"
             >
-              <div className="bg-fd-accent flex h-12 w-12 items-center justify-center rounded-xl text-2xl">
-                {item.emoji}
-              </div>
-              <h3 className="mt-6! text-lg font-semibold!">{item.title}</h3>
-              <p className="text-fd-muted-foreground">{item.description}</p>
+              <Icon aria-hidden className="text-fd-primary size-5" />
+              <h2 className="font-medium">{title}</h2>
+              <p className="text-fd-muted-foreground text-sm text-pretty">
+                {description}
+              </p>
             </div>
           ))}
-        </div>
-      </div>
+        </section>
+
+        <section className="flex flex-col gap-5">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-xl font-semibold tracking-tight">
+              Works with your stack
+            </h2>
+            <p className="text-fd-muted-foreground text-sm">
+              First-party integrations for clients, servers and data layers.
+            </p>
+          </div>
+          <ul className="flex flex-wrap gap-2">
+            {integrations.map((integration) => (
+              <li key={integration.url}>
+                <Link
+                  to={integration.url}
+                  className="bg-fd-card hover:bg-fd-accent text-fd-foreground inline-flex h-8 items-center rounded-lg px-3 text-sm ring ring-(--color-fd-border) transition-colors"
+                >
+                  {integration.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </main>
     </HomeLayout>
   )
 }

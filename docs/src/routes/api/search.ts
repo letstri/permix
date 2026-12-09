@@ -10,7 +10,7 @@ const server = createFromSource(source, {
 export const Route = createFileRoute('/api/search')({
   server: {
     handlers: {
-      GET: async ({ request }) => await server.GET(request),
+      GET: async ({ request }) => server.GET(request),
     },
   },
 })

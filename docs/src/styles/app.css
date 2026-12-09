@@ -2,16 +2,106 @@
 @import 'fumadocs-ui/css/neutral.css';
 @import 'fumadocs-ui/css/preset.css';
 @import 'fumadocs-twoslash/twoslash.css';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+
+@source '../../node_modules/fumadocs-twoslash/dist/**/*.js';
+
+/* Fumadocs neutral colors; type, borders, shadows and motion follow the Tamery design language. */
+
+@theme {
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+  --font-weight-row: 450;
+
+  --default-border-width: 0.5px;
+  --default-ring-width: 0.5px;
+
+  --ease-house: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --shadow-sm: 0 2px 8px -1px rgb(0 0 0 / 0.03), 0 1px 2px 0 rgb(0 0 0 / 0.02);
+  --shadow-md:
+    0 6px 16px -2px rgb(0 0 0 / 0.08), 0 2px 4px -2px rgb(0 0 0 / 0.04);
+  --shadow-lg:
+    0 16px 32px -4px rgb(0 0 0 / 0.12), 0 4px 8px -4px rgb(0 0 0 / 0.06);
+  --shadow-xl:
+    0 28px 56px -8px rgb(0 0 0 / 0.16), 0 8px 16px -8px rgb(0 0 0 / 0.08);
+
+  /* Popups 150ms in, 100ms out; nothing longer than 300ms. */
+  --animate-fd-popover-in: fd-popover-in 150ms var(--ease-house);
+  --animate-fd-popover-out: fd-popover-out 100ms var(--ease-house);
+  --animate-fd-dialog-in: fd-dialog-in 200ms var(--ease-house);
+  --animate-fd-dialog-out: fd-dialog-out 150ms var(--ease-house);
+  --animate-fd-sidebar-in: fd-sidebar-in 250ms var(--ease-house);
+  --animate-fd-sidebar-out: fd-sidebar-out 200ms var(--ease-house);
+}
+
+.dark {
+  --shadow-md:
+    0 6px 16px -2px rgb(0 0 0 / 0.3), 0 2px 4px -2px rgb(0 0 0 / 0.2);
+  --shadow-lg:
+    0 16px 32px -4px rgb(0 0 0 / 0.4), 0 4px 8px -4px rgb(0 0 0 / 0.26);
+  --shadow-xl:
+    0 28px 56px -8px rgb(0 0 0 / 0.7), 0 8px 16px -8px rgb(0 0 0 / 0.5);
+}
 
 html {
   scrollbar-gutter: stable;
+  color-scheme: light dark;
 }
 
 html > body[data-scroll-locked] {
-  margin-right: 0px !important;
+  margin-right: 0 !important;
   --removed-body-scroll-bar-size: 0px !important;
 }
 
-[data-radix-scroll-area-viewport] {
-  overflow-y: auto !important;
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Navbars are opaque, never glass. */
+#nd-nav,
+#nd-subnav {
+  backdrop-filter: none;
+}
+
+#nd-nav[data-transparent='false'],
+#nd-nav:not([data-transparent]),
+#nd-subnav[data-transparent='false'] {
+  background-color: var(--color-fd-background);
+}
+
+#nd-sidebar a[data-active='true'],
+#nd-sidebar-mobile a[data-active='true'] {
+  font-weight: 550;
+}
+
+/* Inline code: a fill, no box. */
+.prose :where(:not(pre) > code):not(:where(.not-prose, .not-prose *)) {
+  border: 0;
+  border-radius: var(--radius-md);
+  padding: 0.0625rem 0.3rem;
+  font-size: 0.875em;
+  font-weight: 400;
+}
+
+.prose a:not(:where(.not-prose, .not-prose *)) {
+  text-underline-offset: 3px;
+}
+
+.prose :is(h1, h2, h3, h4):not(:where(.not-prose, .not-prose *)) {
+  letter-spacing: -0.015em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

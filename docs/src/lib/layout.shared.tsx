@@ -1,27 +1,25 @@
-import { GithubInfo } from 'fumadocs-ui/components/github-info'
+import { RiShieldCheckFill } from '@remixicon/react'
 import type { BaseLayoutProps } from 'fumadocs-ui/layouts/shared'
 
-import { appName, gitConfig } from './shared'
+import { appName, docsRoute, githubUrl } from './shared'
 
 export function baseOptions(): BaseLayoutProps {
   return {
-    githubUrl: `https://github.com/${gitConfig.user}/${gitConfig.repo}`,
+    githubUrl,
     nav: {
-      title: appName,
-      transparentMode: 'top',
+      title: (
+        <>
+          <RiShieldCheckFill aria-hidden className="text-fd-primary size-5" />
+          <span className="font-semibold tracking-tight">{appName}</span>
+        </>
+      ),
     },
-    links: [
-      {
-        text: 'Documentation',
-        url: '/docs',
-        active: 'nested-url',
-      },
-      {
-        type: 'custom',
-        children: <GithubInfo owner={gitConfig.user} repo={gitConfig.repo} />,
-        secondary: true,
-        on: 'menu',
-      },
-    ],
+  }
+}
+
+export function homeOptions(): BaseLayoutProps {
+  return {
+    ...baseOptions(),
+    links: [{ text: 'Documentation', url: docsRoute, active: 'nested-url' }],
   }
 }

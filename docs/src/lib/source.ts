@@ -1,8 +1,8 @@
 import * as icons from '@remixicon/react'
-import { docs } from 'collections/server'
-import { loader } from 'fumadocs-core/source'
+import { llms, loader } from 'fumadocs-core/source'
 import { createElement } from 'react'
 
+import { docs } from './docs'
 import { docsRoute, siteUrl } from './shared'
 
 export const source = loader({
@@ -21,41 +21,18 @@ export const source = loader({
   },
 })
 
-export function markdownPathToSlugs(segs: string[]) {
-  if (segs.length === 0) {
-    return []
-  }
-
-  const out = [...segs]
-  const last = out.at(-1) ?? ''
-  out[out.length - 1] = last.replace(/\.md$/, '')
-  if (out.length === 1 && out[0] === 'index') {
-    out.pop()
-  }
-  return out
-}
-
-export function slugsToMarkdownPath(slugs: string[]) {
-  const segments = [...slugs]
-  if (segments.length === 0) {
-    segments.push('index.md')
-  } else {
-    segments[segments.length - 1] += '.md'
-  }
-
-  return {
-    segments,
-    url: `${docsRoute}/${segments.join('/')}`,
-  }
-}
-
-export async function getLLMText(page: (typeof source)['$inferPage']) {
-  const processed = await page.data.getText('processed')
-
-  return `# ${page.data.title}
+export const docsLlms = llms(source, {
+  renderPage: async (page) => `# ${page.data.title}
 URL: ${siteUrl}${page.url}
 
-${page.data.description}
+${page.data.description ?? ''}
 
-${processed}`
+${await page.data.getText('processed')}`,
+})
+
+export async function serveLlms(request: Request) {
+  // The prerenderer requests `/llms.txt/`: `serve` only matches the bare path.
+  const pathname = new URL(request.url).pathname.replace(/(.)\/$/, '$1')
+
+  return (await docsLlms.serve(pathname)) ?? new Response(null, { status: 404 })
 }
