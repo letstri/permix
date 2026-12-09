@@ -1,7 +1,7 @@
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import react from '@vitejs/plugin-react'
-import mdx from 'fumadocs-mdx/vite'
+import { fumadocsMdx } from 'fumadocs-mdx/vite'
 import { nitro } from 'nitro/vite'
 import { defineConfig } from 'vite'
 
@@ -10,7 +10,7 @@ export default defineConfig({
     port: 3000,
   },
   plugins: [
-    mdx(),
+    fumadocsMdx(),
     tailwindcss(),
     tanstackStart({
       prerender: {
@@ -22,12 +22,6 @@ export default defineConfig({
       preset: 'vercel',
     }),
   ],
-  environments: {
-    ssr: {
-      // ESM first: lucide-react's CJS `node` export `require`s a second React during prerender.
-      resolve: { conditions: ['module'] },
-    },
-  },
   resolve: {
     tsconfigPaths: true,
     alias: {
