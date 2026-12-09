@@ -4,10 +4,6 @@
 
 Permix is a lightweight, framework-agnostic, type-safe permissions library for JavaScript on the client and server.
 
-## Documentation
-
-[permix.letstri.dev](https://permix.letstri.dev)
-
 ## Example
 
 ```ts
@@ -26,15 +22,7 @@ permix.setup({
 permix.check('post.read') // true
 ```
 
-More in the [docs](https://permix.letstri.dev/docs) and [examples](https://github.com/letstri/permix/tree/main/examples).
-
-## AI agents
-
-The whole permission model lives in one typed `createPermix<...>` schema, so any permission an agent invents, misspells or forgets is a TypeScript error.
-
-- [Agent skills](permix/skills/README.md) ship in the npm package: `npx skills add letstri/permix`, or copy them from `node_modules/permix/skills/` to match your installed version.
-- LLM-friendly docs: [`llms.txt`](https://permix.letstri.dev/llms.txt), [`llms-full.txt`](https://permix.letstri.dev/llms-full.txt), or any docs page as Markdown by appending `.md` to its URL.
-- Prompts, `AGENTS.md` conventions, and gating in-app AI tools: [AI Agents guide](https://permix.letstri.dev/docs/agents).
+More in the [docs](https://permix.letstri.dev/docs), [examples](https://github.com/letstri/permix/tree/main/examples), and the [AI agents guide](https://permix.letstri.dev/docs/agents) (skills, `llms.txt`, prompts).
 
 ## License
 

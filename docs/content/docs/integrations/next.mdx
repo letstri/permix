@@ -4,7 +4,7 @@ description: Per-request permissions for the Next.js App Router
 icon: RiNextjsLine
 ---
 
-`permix/next` gives the App Router a per-request Permix instance backed by React's [`cache()`](https://react.dev/reference/react/cache). You pass a function returning the current request's rules. While rendering, it runs once per request, on the first check from any layout or page, so render order doesn't matter. Route handlers and server actions run it too (see [below](#check-on-the-server)). The client hydrates the dehydrated state through [`permix/react`](/docs/integrations/react).
+`permix/next` gives the App Router a per-request Permix instance backed by React's [`cache()`](https://react.dev/reference/react/cache). You pass a function returning the current request's rules. While rendering, it runs once per request, on the first check from any layout or page, so render order doesn't matter. Route handlers and server actions run it too (see [below](#check-on-the-server)). The client hydrates the dehydrated state through [`permix/react`](/docs/integrations/react). Example: [examples/next](https://github.com/letstri/permix/tree/main/examples/next).
 
 ## Setup
 
@@ -56,7 +56,7 @@ export const permix = createPermix<PermissionsDefinition>(async () =>
 )
 ```
 
-Rules load on first use, so the helper's methods are async. Don't call the helper (`check`, `get`, `getRules`, `dehydrate`) inside its own rules function: it would wait for the rules being resolved, so it rejects with a `PermixError`. Read what the rules need (such as the session) directly.
+Rules load on first use, so `check`, `get`, `getRules` and `dehydrate` return promises. Don't call them inside the rules function: they would wait for the rules being resolved, so they reject with a `PermixError`. Read what the rules need (such as the session) directly. The helper also has `template()` and per-request [`hook`/`hookOnce`](/docs/guide/events#server-adapters-and-nextjs).
 
 Pass the dehydrated state to the client from the root layout:
 
@@ -148,9 +148,7 @@ Outside a render, React's `cache()` isn't request-scoped, so each call in a rout
 
 ## Client provider
 
-Client components also render on the server, so create the client instance in `useState`, not at module level: one instance per request during SSR and one per browser tab.
-
-`dehydrate()` calls function rules like `post.update` without data, so they arrive as `false`, and hydration doesn't mark the instance ready. Call `setup()` on the client with the same rules to restore them:
+Client components also render on the server, so create the client instance in `useState`, not at module level: one instance per request during SSR and one per browser tab. Hydrated function rules arrive as booleans, so call `setup()` with the same rules, and again whenever permissions change (see the [Hydration guide](/docs/guide/hydration)):
 
 ```tsx title="app/providers.tsx"
 'use client'
@@ -173,7 +171,8 @@ export function Providers({
 }) {
   const [permix] = useState(() => createPermix<PermissionsDefinition>())
 
-  // Runs after PermixHydrate, and again when the session changes.
+  // Runs after PermixHydrate, and again when the session changes;
+  // PermixHydrate ignores new `state` from navigations or router.refresh().
   useLayoutEffect(() => {
     permix.setup(rulesFor(session))
   }, [permix, session])
@@ -185,8 +184,6 @@ export function Providers({
   )
 }
 ```
-
-The first server and client renders use the hydrated booleans; function rules apply once `setup()` runs. From then on `setup()` owns the rules: `PermixHydrate` ignores a new `state` from a navigation or `router.refresh()`, so call `setup()` again when permissions change (here, when `session` does). See the [Hydration guide](/docs/guide/hydration).
 
 ## Use on the client
 
@@ -218,29 +215,3 @@ export function DeleteButton() {
   )
 }
 ```
-
-## Hooks
-
-Register hooks on the helper in `lib/permix.server.ts`. They fire for every request's instance: `setup` and `ready` once per request while rendering but on every call in route handlers and server actions, `check` on every check. `hookOnce` fires for the first request only. See the [Events guide](/docs/guide/events).
-
-## API
-
-`createPermix<D>(rules)` takes a function returning the current request's rules, and returns:
-
-| Method | Description |
-| --- | --- |
-| `check(...args)` | `Promise<boolean>`. Check against the current request's rules, loading them first. |
-| `get()` | `Promise` of the request's ready core [`Permix`](/docs/guide/instance) instance, for several synchronous checks. |
-| `getRules()` | `Promise` of the request's rules. |
-| `dehydrate()` | `Promise` of the request's rules serialized for `PermixHydrate`. |
-| `template(rules)` | Create a reusable rule set; see [Templates](/docs/guide/template). |
-| `hook(name, fn)` | Listen to `setup`, `ready` or `check` on every request. Returns an unsubscribe function. |
-| `hookOnce(name, fn)` | Like `hook`, but only for the first request that emits the event. |
-
-`createPermix<D>()` without a rules function returns the synchronous helper: `setup(rules)`, and `check`, `get`, `getRules` and `dehydrate` without `Promise`.
-
-For other React SSR frameworks, use [`permix/tanstack-start`](/docs/integrations/tanstack-start), [`permix/react-router`](/docs/integrations/react-router) or create a core instance per request as shown in the [Hydration guide](/docs/guide/hydration).
-
-## Example
-
-See the [Next.js example](https://github.com/letstri/permix/tree/main/examples/next).

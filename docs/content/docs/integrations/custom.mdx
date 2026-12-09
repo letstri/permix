@@ -4,7 +4,7 @@ description: Build your own Permix integration for any framework
 icon: RiPuzzle2Line
 ---
 
-Built-in integrations are thin layers over the core `createPermix`. Build your own from the same public API, with no internal imports.
+Built-in integrations are thin layers over the core `createPermix`. Build your own from the same public API, with no internal imports; the built-ins' [source](https://github.com/letstri/permix/tree/main/permix/src) covers the edge cases.
 
 | Shape | Instance | Job |
 | --- | --- | --- |
@@ -30,7 +30,15 @@ All exported from `permix`:
 
 ## Server integration
 
-Four pieces: `setupMiddleware` (creates the request's instance), `get`/`getOrThrow`, `checkMiddleware` (rejects denials) and an `onForbidden` option. A complete [Koa](https://koajs.com) integration:
+Every built-in server adapter shares this API (tRPC and oRPC use `setupContext`, Nest a guard and `@Check`); match it in yours:
+
+- **`setupMiddleware(callbackOrRules)`** creates one instance per request, from a plain rules object or a callback (sync or async; [templates](/docs/guide/template) work). Never share an instance: concurrent requests would overwrite each other's rules. The middleware calls `next()` once rules resolve, so the callback must not.
+- **`checkMiddleware(...args)`** takes [`check`](/docs/guide/check)'s arguments and fails closed: a denied request never reaches the route and gets `403` `{ error: 'Forbidden' }` (or the framework's equivalent) unless `onForbidden` responds. If setup has not run, it throws `PermixNotFoundError` (or passes it to the framework's error handler), never allows.
+- **`get(req)`** returns the request's instance, or `null` when setup has not run; **`getOrThrow(req)`** throws `PermixNotFoundError` instead; **`getRules(req)`** returns the rules, or `null`.
+- **`onForbidden`**, a `createPermix` option, receives the framework's request objects plus the checked `path` (`null` for callback checks) and its `data`.
+- **`permix.key`** is where the instance lives on the request: a unique `Symbol('permix')` per factory, so factories never read each other's instances. `.contextKey('name')` returns a new, independent factory with a string key; it keeps `createPermix` options but not hooks, so call it first and register hooks on its result. A `WeakMap` keyed by the request also works and needs no type augmentation.
+
+A complete [Koa](https://koajs.com) integration:
 
 ```ts title="permix-koa.ts"
 import type { Context, Middleware } from 'koa'
@@ -137,14 +145,6 @@ router.post('/posts', permix.checkMiddleware('post.create'), (ctx) => {
 app.use(router.routes())
 ```
 
-### Rules for server integrations
-
-- **One instance per request.** Rules depend on the user; a shared instance is overwritten by concurrent requests.
-- **Store it on the request, not in a global.** A `WeakMap` keyed by the request (or context) needs no type augmentation; a `Symbol` property also works.
-- **Keep `next` out of the setup callback.** The middleware calls `next()` after rules resolve; a callback calling it too runs the chain twice.
-- **Fail closed.** Never call `next()` after a denial. If `onForbidden` sends no response, fall back to `403`.
-- **Report a missing setup.** Without an instance, `checkMiddleware` throws `PermixNotFoundError` (or passes it to the framework's error handler), never allows.
-
 ### Forwarding events
 
 Hooks on a request's instance die with the request. To support module-scope `hook` like the built-ins, keep listeners on the factory and forward each instance's events:
@@ -233,19 +233,4 @@ export class PostsComponent {
 }
 ```
 
-### Rules for UI integrations
-
-- **Subscribe, don't poll.** `subscribe` fires after every `setup()` and `hydrate()`; store `getSnapshot()` in framework state.
-- **Call `check` on the instance.** The snapshot only signals _when_ to re-run; `permix.check` lets an event handler right after `setup()` see new rules before a re-render.
-- **Expose `isReady`.** `check` throws `PermixNotReadyError` before the first `setup()`; gate on readiness or show a loading state. See [Ready state](/docs/guide/ready).
-- **Clean up.** Call `subscribe`'s return value on destroy.
-- **SSR.** Server: one instance per request, `dehydrate()` into the page. Client: `hydrate()` before the first render. See [Hydration](/docs/guide/hydration).
-
-## Reference implementations
-
-Built-ins follow these patterns; check them for edge cases:
-
-- Server: [`permix/express`](https://github.com/letstri/permix/tree/main/permix/src/express), [`permix/hono`](https://github.com/letstri/permix/tree/main/permix/src/hono), [`permix/server`](https://github.com/letstri/permix/tree/main/permix/src/server)
-- UI: [`permix/react`](https://github.com/letstri/permix/tree/main/permix/src/react), [`permix/vue`](https://github.com/letstri/permix/tree/main/permix/src/vue)
-
-Built something reusable? Open an issue or PR on [GitHub](https://github.com/letstri/permix).
+`permix.check`, not the snapshot, gives the answer: the snapshot only signals _when_ to re-run, and an event handler right after `setup()` sees the new rules before a re-render. `check` throws `PermixNotReadyError` before the first `setup()`, so expose `isReady` (see [Ready state](/docs/guide/ready)). With SSR, create one instance per request on the server and `dehydrate()` it into the page, then `hydrate()` on the client before the first render (see [Hydration](/docs/guide/hydration)).

@@ -116,12 +116,10 @@ Only these two reach the error channel. Anything else thrown during a check (e.g
 
 ## Runtime updates
 
-Provide `permix.layer()` without rules and set them later, e.g. after a role change:
+Provide `permix.layer()` without rules and call `setup` later, e.g. after a role change. `isReady`, `getRules`, `dehydrate`, `hydrate`, `hook` and `template` mirror the [core instance](/docs/guide/instance), returning Effects:
 
 ```ts
 const program = Effect.gen(function* () {
-  yield* permix.isReady() // false
-
   const remove = yield* permix.hook('setup', () => {
     console.log('Permissions updated')
   })
@@ -130,10 +128,6 @@ const program = Effect.gen(function* () {
     post: { create: true, read: true, update: false },
     user: { delete: false },
   })
-
-  yield* permix.isReady() // true
-  yield* permix.getRules() // current rules, or null before setup
-  yield* permix.dehydrate() // JSON-safe state
   remove()
 
   return yield* permix.check('post.create')
@@ -141,8 +135,6 @@ const program = Effect.gen(function* () {
 
 Effect.runPromise(program.pipe(Effect.provide(permix.layer())))
 ```
-
-`permix.hydrate(state)` restores dehydrated state but doesn't mark the instance ready or restore function rules; see [Hydration](/docs/guide/hydration). `permix.template()` works as in [Templates](/docs/guide/template).
 
 ## Multiple instances
 
@@ -181,8 +173,4 @@ class CurrentUser extends Context.Tag('CurrentUser')<
 >() {}
 ```
 
-To upgrade to v4:
-
-1. Change the import from `permix/effect/v3` to `permix/effect`.
-2. Replace `Context.Tag('Key')<Self, Shape>()` with `Context.Service<Self, Shape>()('Key')` in your services.
-3. `permix.Tag`, if passed to Effect APIs directly, is now a `Context.Service` key, not a `Context.Tag`.
+Upgrading to v4 means switching the import to `permix/effect` and your services to `Context.Service<Self, Shape>()('Key')`. `permix.Tag` is then a `Context.Service` key, not a `Context.Tag`.

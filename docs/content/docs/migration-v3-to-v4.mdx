@@ -31,7 +31,7 @@ v4 is built with TypeScript 6. Your app needn't match, but upgrade TypeScript if
 | `checkAsync()` on core instance | Removed: use `isReadyAsync()` then `check()` |
 | tRPC/oRPC `forbiddenError` option | `onForbidden` on `createPermix({ ... })` |
 
-`setup()`, `template()`, `dehydrate()`, `hook()`, `isReady()` and `isReadyAsync()` remain, with changed types and some changed semantics.
+`setup()`, `template()`, `dehydrate()`, `hook()`, `isReady()` and `isReadyAsync()` remain, with changed types and some changed semantics; `isReadyAsync()` now resolves to `void`. Errors are typed classes instead of logs; see [Check errors](/docs/guide/check#errors).
 
 ## 1. Permission definitions
 
@@ -148,12 +148,7 @@ Hydrated booleans are checkable before `isReady` is `true`; still call `setup()`
 
 ## 4. Hydration and ready state
 
-Serialization is unchanged: functions become `false` in JSON. As in v3, after `hydrate()` alone `isReady()` is `false` and hydrated booleans are `check()`-able.
-
-| Before any rules | v3                      | v4                    |
-| ---------------- | ----------------------- | --------------------- |
-| `check()`        | `false` + console error | `PermixNotReadyError` |
-| `dehydrate()`    | Throws generic `Error`  | `PermixNotReadyError` |
+Serialization is unchanged: functions become `false` in JSON. `dehydrate()` with no rules throws `PermixNotReadyError` instead of a generic `Error`.
 
 ```ts
 permix.hydrate(serverState) // isReady() === false
@@ -163,19 +158,9 @@ permix.setup(getClientRules(user)) // isReady() === true, function rules restore
 
 `hydrate()` fires the `setup` hook; there is no `hydrate` hook, so move `hook('hydrate', ...)` listeners to `hook('setup', ...)`. See [Hydration](/docs/guide/hydration), [Ready state](/docs/guide/ready), [Next.js](/docs/integrations/next), [TanStack Start](/docs/integrations/tanstack-start).
 
-## 5. Errors
-
-v4 throws typed errors instead of logging and returning `false`:
-
-| Error | When |
-| --- | --- |
-| `PermixNotReadyError` | `check()` or `dehydrate()` when no rules exist yet |
-| `PermixRuleNotDefinedError` | Path not in schema or rule missing (`error.path`) |
-| `PermixNotFoundError` | Server integration: Permix missing from request context |
+## 5. Server integrations
 
 Custom `onForbidden` handlers receive `{ path, data?, ... }` instead of `{ entity, actions, ... }`.
-
-## 6. Server integrations
 
 ### tRPC / oRPC
 
@@ -216,37 +201,7 @@ See [tRPC](/docs/integrations/trpc) and [oRPC](/docs/integrations/orpc).
 
 ### Express, Hono, Fastify, Elysia, Node
 
-Update definitions and use dot paths in `checkMiddleware`. `setupMiddleware` takes rules or a callback:
-
-```ts
-// Express
-app.use(permix.setupMiddleware({ post: { read: true } }))
-// or
-app.use(
-  permix.setupMiddleware(async ({ req }) => ({
-    post: { read: req.user.isAdmin },
-  }))
-)
-```
-
-Callback argument and registration per adapter:
-
-| Adapter | Register setup                                                    |
-| ------- | ----------------------------------------------------------------- |
-| Express | `app.use(permix.setupMiddleware(({ req, res }) => …))`            |
-| Hono    | `app.use(permix.setupMiddleware(({ c }) => …))`                   |
-| Fastify | `app.register(permix.setupMiddleware(({ request, reply }) => …))` |
-| Elysia  | `app.onBeforeHandle(permix.setupMiddleware(({ context }) => …))`  |
-| Node    | `permix.setupMiddleware(({ req, res }) => …)(req, res, next)`     |
-
-- Express and Node setup callbacks get `{ req, res }` without `next`; Permix calls `next()` once rules resolve.
-- Node, like Express, passes every error to `next(error)`: missing setup, or a throwing setup callback, rule or `onForbidden`.
-- `.contextKey('name')` works as in tRPC/oRPC: new independent factory, hooks don't carry over.
-- Fastify resolves rules in `onRequest` by default; pass `{ hook: 'preValidation' }` or `{ hook: 'preHandler' }` as the second argument when auth is a route-level hook or rules need `request.body`.
-- Hono types `c` with your app's `Env` when you pass it: `createPermix<Definition, AppEnv>()` or `setupMiddleware<AppEnv>(...)`.
-- Elysia hooks also work as `onBeforeHandle({ as: 'scoped' }, ...)` to set Permix up in a plugin.
-
-See [Express](/docs/integrations/express), [Hono](/docs/integrations/hono), [Fastify](/docs/integrations/fastify), [Elysia](/docs/integrations/elysia) and [Node](/docs/integrations/node).
+Update definitions and use dot paths in `checkMiddleware`. `setupMiddleware` takes rules or a callback; its arguments and registration differ per adapter, see [Express](/docs/integrations/express), [Hono](/docs/integrations/hono), [Fastify](/docs/integrations/fastify), [Elysia](/docs/integrations/elysia) and [Node](/docs/integrations/node). `.contextKey('name')` works as in tRPC/oRPC.
 
 For Web Standard `Request` / `Response` handlers: [`permix/server`](/docs/integrations/server).
 
@@ -254,7 +209,7 @@ For Web Standard `Request` / `Response` handlers: [`permix/server`](/docs/integr
 
 The v3 Better Auth plugin is removed: no `permixPlugin`, `permixClient`, `createPermix<Definition, Session>` or `/permix/permissions` endpoint. Resolve the session where your adapter sets up rules: `setupMiddleware` for most server adapters, `setupContext` for tRPC and oRPC, the `createPermix(rules)` rules function for `permix/next`. For Better Auth access control roles, `createRoleRules(ac, roles)` from `permix/better-auth` replaces `roleToRules()`. See [Better Auth](/docs/integrations/better-auth).
 
-## 7. New packages
+## 6. New packages
 
 Optional; migrate core first.
 
@@ -271,22 +226,3 @@ Optional; migrate core first.
 | `permix/better-auth`    | Rules from Better Auth access control roles |
 
 See the [examples](https://github.com/letstri/permix/tree/main/examples).
-
-## Checklist
-
-1. Bump `permix` to v4.
-2. Convert `{ action, dataType, dataRequired }` to action tuples and specs.
-3. Replace `check('entity', 'action')` with dot paths, and arrays with callbacks.
-4. Use `path="entity.action"` on `<Check>` and gate on `isReady` before `check()`.
-5. After `hydrate()`, call `setup()` for function rules; replace `hook('hydrate')` with `hook('setup')`.
-6. tRPC/oRPC: `setupContext`, dot-path `checkMiddleware`, `onForbidden`.
-7. Replace the v3 [Better Auth](#better-auth) plugin with adapter middleware and `createRoleRules`, if used.
-8. Run your typecheck and tests.
-
-## What stayed the same
-
-- `setup()` rules: nested objects with boolean or function values.
-- `template()` for reusable rule sets.
-- `dehydrate()` / `hydrate()` for SSR.
-- `hook('setup')` / `hook('ready')` and `isReady()` / `isReadyAsync()` (`isReadyAsync()` now resolves to `void`).
-- Function rules for [ReBAC](/docs/guide/rebac).

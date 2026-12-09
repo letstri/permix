@@ -15,9 +15,7 @@ Same API, so upgrading Drizzle is a one-line import change. Drizzle is an option
 
 ## Setup
 
-### Drizzle v1
-
-```ts twoslash title="/lib/drizzle-v1.ts"
+```ts twoslash title="/lib/permix.ts"
 import { defineRelations } from 'drizzle-orm'
 import { integer, pgTable, serial, text } from 'drizzle-orm/pg-core'
 import { createPermix } from 'permix/drizzle'
@@ -52,36 +50,12 @@ permix.check('users.read') // true
 permix.check('posts.delete') // false
 ```
 
-### Drizzle v0
+The result is a regular Permix instance (`check`, `setup`, `template`, `dehydrate`, `hydrate`, `hook`, `isReady`), plus the detected entities and actions, e.g. for building UIs or seeding rules:
 
-```ts title="/lib/drizzle-legacy.ts"
-import { relations } from 'drizzle-orm'
-import { integer, pgTable, serial, text } from 'drizzle-orm/pg-core'
-import { createPermix } from 'permix/drizzle/legacy'
-
-const users = pgTable('users', {
-  id: serial('id').primaryKey(),
-  name: text('name').notNull(),
-})
-
-const posts = pgTable('posts', {
-  id: serial('id').primaryKey(),
-  title: text('title').notNull(),
-  authorId: integer('author_id')
-    .notNull()
-    .references(() => users.id),
-})
-
-const usersRelations = relations(users, ({ many }) => ({
-  posts: many(posts),
-}))
-
-const permix = createPermix({ users, posts, usersRelations })
-
-permix.check('posts.read')
+```ts
+permix.tables // ['users', 'posts']
+permix.actions // readonly ['create', 'read', 'update', 'delete']
 ```
-
-The result is a regular Permix instance (`check`, `setup`, `template`, `dehydrate`, `hydrate`, `hook`, `isReady`).
 
 Non-entity exports, including `defineRelations(...)` (v1) and `relations(...)` (v0), are skipped, so `import * as schema` works as-is. Tables from any dialect (`pg-core`, `mysql-core`, `sqlite-core`) are detected, even mixed.
 
@@ -134,12 +108,3 @@ app.use(
 ```
 
 Custom actions go in the second type argument: `DrizzleDefinition<typeof schema, ['view', 'edit']>`. For Drizzle v0, import it from `permix/drizzle/legacy`.
-
-## Tables and actions at runtime
-
-Detected tables and actions, e.g. for building UIs or seeding rules:
-
-```ts
-permix.tables // ['users', 'posts']
-permix.actions // readonly ['create', 'read', 'update', 'delete']
-```

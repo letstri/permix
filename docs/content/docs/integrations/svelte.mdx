@@ -4,7 +4,7 @@ description: Check permissions in Svelte 5 with a provider, a hook and a Check c
 icon: RiSvelteLine
 ---
 
-`permix/svelte` provides `PermixProvider`, a `usePermix` hook and a `Check` component, built on runes. Requires Svelte 5.
+`permix/svelte` provides `PermixProvider`, a `usePermix` hook and a `Check` component, built on runes. Requires Svelte 5. Example: [examples/svelte](https://github.com/letstri/permix/tree/main/examples/svelte).
 
 ## Setup
 
@@ -61,7 +61,7 @@ import { createComponents } from 'permix/svelte'
 export const { Check } = createComponents(permix)
 ```
 
-`Check` throws `PermixNotReadyError` until `setup()` or `hydrate()` provides rules, so render it once `isReady` is `true` or inside `PermixHydrate`. See [Ready State](/docs/guide/ready).
+Like `check()`, `Check` throws `PermixNotReadyError` until `setup()` or `hydrate()` provides rules, so render it once `isReady` is `true` or inside `PermixHydrate`:
 
 ```svelte title="Page.svelte"
 {#if permissions.isReady}
@@ -74,13 +74,11 @@ export const { Check } = createComponents(permix)
 {/if}
 ```
 
-Pass `reverse` to render the default content when the check fails.
-
-`data` follows the action's declaration: required with `required: true`, optional with only a `type`, not allowed without a `type`. svelte-check infers it from `path` in markup.
+Pass `reverse` to render the default content when the check fails. `data` is typed like `check()`'s data argument; svelte-check infers it from `path` in markup.
 
 ## Hydration
 
-Wrap the app with `PermixHydrate` to restore server state, then call `setup()` on the client to restore function rules and mark the instance ready:
+Wrap the app with `PermixHydrate` to restore server state, then call `setup()` on the client to restore function rules (see the [Hydration guide](/docs/guide/hydration)):
 
 ```svelte title="App.svelte"
 <script lang="ts">
@@ -106,11 +104,3 @@ Wrap the app with `PermixHydrate` to restore server state, then call `setup()` o
   </PermixHydrate>
 </PermixProvider>
 ```
-
-`PermixHydrate` hydrates only until `setup()` runs; a new `state` before then hydrates again. After that, `setup()` rules win and `state` changes are ignored. To change permissions later (e.g. after sign-in), call `setup()` again.
-
-During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share rules. Read permissions there through `usePermix` and `Check`: `permix.check()` on the module-level instance does not see server-hydrated state. See the [Hydration guide](/docs/guide/hydration).
-
-## Example
-
-See the [Svelte example](https://github.com/letstri/permix/tree/main/examples/svelte).

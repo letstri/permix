@@ -43,11 +43,7 @@ fastify.get(
 )
 ```
 
-`setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes [`check`](/docs/guide/check)'s arguments; [templates](/docs/guide/template) work in the setup callback.
-
-## Plugin registration
-
-`setupMiddleware` returns a `fastify-plugin`-wrapped plugin, so its hook isn't encapsulated: it applies to the registering scope and its children. Register on the root to cover the app. The callback receives `request` and `reply`.
+The callback receives `request` and `reply`. `setupMiddleware` returns a `fastify-plugin`-wrapped plugin, so its hook isn't encapsulated: it applies to the registering scope and its children; register on the root to cover the app. Each factory adds one request decorator, so registering it twice in one scope throws. `checkMiddleware` takes [`check`](/docs/guide/check)'s arguments; `get(request)`, `getOrThrow(request)`, `getRules(request)` and `.contextKey()` follow the [shared adapter API](/docs/integrations/custom#server-integration).
 
 ## Setup hook
 
@@ -86,8 +82,6 @@ fastify.put(
 
 Same-type app-level hooks run in registration order: with `'preHandler'`, add app-level `checkMiddleware` (`fastify.addHook('preHandler', …)`) after registering the plugin. Route-level `preHandler` always runs after it.
 
-Each factory adds one request decorator, so registering it twice in one scope throws. `permix.key` is the key, a unique `Symbol('permix')` by default. `.contextKey('name')` returns a new, independent factory using a string key; the original keeps its key. Hooks don't carry over, so call `.contextKey()` first and register hooks on its result.
-
 ## Check in a handler
 
 ```ts
@@ -102,8 +96,6 @@ fastify.put('/posts/:id', async (request, reply) => {
 })
 ```
 
-`get(request)` returns `null` if the plugin hasn't run; `getOrThrow(request)` throws `PermixNotFoundError`. `getRules(request)` returns the request's rules or `null`.
-
 ## Forbidden response
 
 A denied `checkMiddleware` responds `403` with `{ error: 'Forbidden' }`. Override with `onForbidden`:
@@ -116,8 +108,4 @@ const permix = createPermix<Definition>({
 })
 ```
 
-It receives `request`, `reply`, the checked `path` (`null` for callback checks) and `data`. If it neither sends nor throws, the default `403` is sent. The `preHandler` returns the `reply` either way, so denied requests never reach the handler.
-
-## Hooks
-
-Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` on every check; `hookOnce` fires for the first request only. See [Events](/docs/guide/events).
+It receives `request`, `reply`, the checked `path` and its `data`. If it neither sends nor throws, the default `403` is sent. The `preHandler` returns the `reply` either way, so denied requests never reach the handler.

@@ -42,7 +42,7 @@ serve({
 })
 ```
 
-`setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work in the setup callback.
+`checkMiddleware` takes [`check`](/docs/guide/check)'s arguments; `get(req)`, `getOrThrow(req)`, `getRules(req)` and `.contextKey()` follow the [shared adapter API](/docs/integrations/custom#server-integration). If `setupMiddleware` has not run, `checkMiddleware`'s promise rejects with `PermixNotFoundError`. A string key must not clash with a read-only `Request` property: `contextKey('url')` makes `setupMiddleware` throw a `PermixError`.
 
 ## Check in a handler
 
@@ -61,18 +61,6 @@ async function fetch(req: Request) {
 }
 ```
 
-`get(req)` returns `null` when `setupMiddleware` has not run; `getOrThrow(req)` throws `PermixNotFoundError` instead. `getRules(req)` returns the request's rules, or `null`.
-
-## Request key
-
-The instance is stored on the `Request` under a unique per-factory `Symbol('permix')`; `permix.key` returns it. `.contextKey('name')` returns a new, independent factory with a string key; the original keeps its key. Hooks don't carry over: call `.contextKey()` first, then register hooks on the factory it returns:
-
-```ts
-const permix = createPermix<Definition>().contextKey('permix')
-```
-
-A string key must not clash with a `Request` property: with a read-only one such as `contextKey('url')`, `setupMiddleware` throws a `PermixError`. If `setupMiddleware` has not run, `checkMiddleware`'s promise rejects with `PermixNotFoundError`.
-
 ## Forbidden response
 
 A denied `checkMiddleware` responds with `403` and `{ error: 'Forbidden' }`. Pass `onForbidden` to return your own `Response`:
@@ -84,11 +72,7 @@ const permix = createPermix<Definition>({
 })
 ```
 
-The handler receives `req`, `next` (return `next()` to let the request through anyway), the checked `path` (`null` for callback checks) and its `data`. Any return value that isn't a `Response` (such as `undefined`) sends the default `403`.
-
-## Hooks
-
-Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` on every check; `hookOnce` fires for the first request only. See [Events](/docs/guide/events).
+The handler receives `req`, `next` (return `next()` to let the request through anyway), the checked `path` and its `data`. Any return value that isn't a `Response` (such as `undefined`) sends the default `403`.
 
 ## Without srvx
 

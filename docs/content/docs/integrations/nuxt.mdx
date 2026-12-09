@@ -4,7 +4,7 @@ description: A Nuxt module with per-request permissions, auto-imports and cache-
 icon: RiTriangleLine
 ---
 
-`permix/nuxt` is a Nuxt module: rules in `shared/`, the request's context from `server/`, checks anywhere (components, pages, route middleware, server routes). Composables, the `PermixCheck` component and server utilities are auto-imported.
+`permix/nuxt` is a Nuxt module: rules in `shared/`, the request's context from `server/`, checks anywhere (components, pages, route middleware, server routes). Composables, the `PermixCheck` component and server utilities are auto-imported; without auto-imports, import app helpers from `#imports` and server helpers from `permix/nuxt/server`. Example: [examples/nuxt](https://github.com/letstri/permix/tree/main/examples/nuxt).
 
 No extra dependency; Nuxt 3.16+ and Nuxt 4. The app needs a server (Node, serverless or edge): with `nuxt generate` or static hosting there is no request context, and every check denies.
 
@@ -170,6 +170,8 @@ definePageMeta({
 const flags = await getPermix(event, 'flags')
 ```
 
+Instances and `server/permix.ts` are also picked up from [layers](https://nuxt.com/docs/guide/going-further/layers); the project's file wins over a layer's. Adding or removing one of these files in development restarts Nuxt.
+
 ## Login and logout
 
 When the session changes, call `refreshPermix()` to reload the context and rerender every check. It also rechecks the current page's `definePageMeta({ permix })` rule, so logging out on a protected page redirects or shows a 403:
@@ -179,11 +181,11 @@ await $fetch('/api/login', { method: 'POST', body: credentials })
 await refreshPermix()
 ```
 
-If the context fails to load, every check denies (the previous user's permissions are dropped), `usePermix().error` is set, the page rule is still rechecked, and `refreshPermix()` rethrows.
+If the context fails to load, the previous user's permissions are dropped (every check denies, `error` is set), the page rule is still rechecked, and `refreshPermix()` rethrows.
 
 ## Cached and prerendered pages
 
-`prerender`, `swr`, `isr` and `cache` routes share their HTML between users, and `ssr: false` pages have no server render. On those pages the server renders every check as not ready, and the browser loads the context from `/_permix` after hydration. If `server/permix.ts` throws, `/_permix` answers `{ denied: true }` instead of a 500; the browser denies every check and sets `error`. The module adds route rules keeping `/_permix` out of Nitro and CDN caches, even under a catch-all like `'/**': { isr: 60 }`.
+`prerender`, `swr`, `isr` and `cache` routes share their HTML between users, and `ssr: false` pages have no server render. On those pages the server renders every check as not ready (show a placeholder with `isReady`), and the browser loads the context from `/_permix` after hydration. If `server/permix.ts` throws, `/_permix` answers `{ denied: true }` instead of a 500; the browser denies every check and sets `error`. The module adds route rules keeping `/_permix` out of Nitro and CDN caches, even under a catch-all like `'/**': { isr: 60 }`.
 
 ```ts title="nuxt.config.ts"
 export default defineNuxtConfig({
@@ -193,8 +195,6 @@ export default defineNuxtConfig({
   },
 })
 ```
-
-Use `isReady` to show a placeholder while permissions load.
 
 <Callout type="warn">
   Don't put protected pages behind these rules. Their HTML is rendered once and
@@ -212,24 +212,3 @@ export default defineNuxtConfig({
   permix: { endpoint: '/api/_permix' },
 })
 ```
-
-## Without auto-imports
-
-Import app helpers from `#imports` and server helpers from `permix/nuxt/server`:
-
-```ts title="server/api/posts.post.ts"
-import { defineEventHandler } from 'h3'
-import { requirePermission } from 'permix/nuxt/server'
-
-export default defineEventHandler(async (event) => {
-  await requirePermission(event, 'post.create')
-})
-```
-
-## Layers
-
-Instances in `shared/permix/` and `server/permix.ts` are also picked up from [layers](https://nuxt.com/docs/guide/going-further/layers). If the project and a layer define the same instance, the project's file wins. Adding or removing one of these files in development restarts Nuxt.
-
-## Example
-
-See the [Nuxt example](https://github.com/letstri/permix/tree/main/examples/nuxt).

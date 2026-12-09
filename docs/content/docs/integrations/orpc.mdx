@@ -43,13 +43,7 @@ const router = {
 }
 ```
 
-`checkMiddleware` takes the same arguments as [`check`](/docs/guide/check), and [templates](/docs/guide/template) work with `setupContext`, which can run in async middleware.
-
-## Context key
-
-`.contextKey('name')` returns a new factory that stores the instance under that key (literal type inferred); the default key is `'permix'`. The original is unchanged, so one base factory can produce several independent ones. The new factory keeps `createPermix` options such as `onForbidden`, but not hooks: call `.contextKey()` first, then register hooks on the factory it returns.
-
-To type a custom-key factory variable, pass the key to `OrpcPermix`:
+`setupContext` returns `{ [key]: instance }` to merge into the context and can run in async middleware. `checkMiddleware` takes [`check`](/docs/guide/check)'s arguments. The context key defaults to `'permix'`; `.contextKey('name')` returns a new, independent factory with that key (literal type inferred), as in the [shared adapter API](/docs/integrations/custom#server-integration). To type a custom-key factory variable, pass the key to `OrpcPermix`:
 
 ```ts
 import type { OrpcPermix } from 'permix/orpc'
@@ -78,7 +72,7 @@ const router = {
 }
 ```
 
-`permix.getRules(context)` returns the request's rules, or `null` when `setupContext` has not run.
+`permix.getRules(context)` returns the rules, or `null` when `setupContext` has not run.
 
 ## Forbidden response
 
@@ -102,7 +96,3 @@ The handler receives:
 - `next`: oRPC's `next()`. Return its result to let the request through anyway.
 
 Any other return value, including `undefined`, is a type error and makes Permix throw the default `FORBIDDEN` error.
-
-## Hooks
-
-Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` on every check; `hookOnce` fires for the first request only. See [Events](/docs/guide/events).

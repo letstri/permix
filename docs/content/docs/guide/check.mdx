@@ -14,21 +14,6 @@ permix.check('post.~all') // every action under post
 permix.check('~any') // any action in the tree
 ```
 
-## Data-based rules
-
-A function rule receives the data passed to `check`, or `undefined` if omitted.
-
-```ts
-permix.setup({
-  post: {
-    update: (post) => post?.authorId === currentUserId,
-    read: true,
-  },
-})
-
-permix.check('post.update', { id: '1', authorId: 'user-1' })
-```
-
 ## `~all` and `~any`
 
 `~all` is `true` when every action in the subtree is allowed, `~any` when at least one is. Prefix a path to scope them; alone, they cover the whole tree.

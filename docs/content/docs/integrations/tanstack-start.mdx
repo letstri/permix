@@ -4,7 +4,7 @@ description: Per-request permissions for TanStack Start server functions, routes
 icon: RiRouteLine
 ---
 
-`permix/tanstack-start` creates a per-request Permix instance in middleware and stores it on the [server request context](https://tanstack.com/start/latest/docs/framework/react/guide/middleware), read by server functions and server routes. A second, core instance on the router context serves `beforeLoad`, loaders and components.
+`permix/tanstack-start` creates a per-request Permix instance in middleware and stores it on the [server request context](https://tanstack.com/start/latest/docs/framework/react/guide/middleware), read by server functions and server routes. A second, core instance on the router context serves `beforeLoad`, loaders and components. Example: [examples/tanstack-start](https://github.com/letstri/permix/tree/main/examples/tanstack-start).
 
 ## Setup
 
@@ -45,6 +45,8 @@ export function rulesFor(
 }
 ```
 
+The helper also has `template()` ([Templates](/docs/guide/template)) and per-request `hook`/`hookOnce` ([Events](/docs/guide/events#server-adapters-and-nextjs)).
+
 Register `setupMiddleware()` as global request middleware. It builds a fresh instance per request from the rules you return (or pass static rules):
 
 ```ts title="src/start.ts"
@@ -74,7 +76,7 @@ export const updatePost = createServerFn({ method: 'POST' })
   })
 ```
 
-The instance is stored under `'__permix'`. `.contextKey('permissions')` returns a new helper using that key; the original is unchanged. It keeps the `createPermix` options but not hooks registered on the original, so call `.contextKey()` first and register hooks on its result:
+The instance is stored under `'__permix'` (read it from `permix.key`). `.contextKey('permissions')` returns a new helper using that key; the original is unchanged. It keeps the `createPermix` options but not hooks registered on the original, so call `.contextKey()` first and register hooks on its result:
 
 ```ts title="src/lib/permix.ts"
 export const permix =
@@ -134,7 +136,7 @@ export const getPostPageData = createServerFn()
   })
 ```
 
-`getOrThrow` throws [`PermixNotFoundError`](/docs/guide/instance) when setup didn't run; `get(context)` returns `null` instead. Both take only the server request context of server functions and server routes; `beforeLoad` and `loader` get the [router context](#router-context).
+`getOrThrow` throws [`PermixNotFoundError`](/docs/guide/check#errors) when setup didn't run; `get(context)` returns `null` instead, and `getRules(context)` returns the request's rules. They take only the server request context of server functions and server routes; `beforeLoad` and `loader` get the [router context](#router-context).
 
 ## Forbidden response
 
@@ -151,10 +153,6 @@ export const permix = createPermix<PermissionsDefinition>({
 ```
 
 The handler receives `path` (`null` for callback checks), `data` and the middleware's `next`. If it returns nothing, Permix still throws `PermixForbiddenError` and the server function never runs.
-
-## Hooks
-
-`permix.hook()` fires for every request's instance (`setup` and `ready` once per request, `check` on every check); `hookOnce` fires for the first request only. See the [Events guide](/docs/guide/events).
 
 ## Router context
 
@@ -238,7 +236,7 @@ function RootComponent() {
 }
 ```
 
-Hydrated rules don't mark the instance ready, and `permix.hydrate()` overwrites rules from an earlier `setup()`, hence `setup()` right after it in `beforeLoad`. Drop both `setup()` calls if hydrated booleans suffice. `PermixHydrate` hydrates only while the instance isn't ready, so it never replaces rules from `setup()`. See the [Hydration guide](/docs/guide/hydration).
+`permix.hydrate()` replaces earlier rules and doesn't mark the instance ready, hence `setup()` right after it in `beforeLoad`. Drop both `setup()` calls if hydrated booleans suffice. See the [Hydration guide](/docs/guide/hydration).
 
 ## Check in `beforeLoad` and loaders
 
@@ -260,7 +258,7 @@ export const Route = createFileRoute('/dashboard')({
   `getOrThrow(context).check()` on the server.
 </Callout>
 
-After hydration alone, a data-dependent rule like `post.update` collapses to its no-data result: check it in a server function or `setup()` the full rules on the client. `check()` throws [`PermixNotReadyError`](/docs/guide/instance) if the root `beforeLoad` was skipped and the instance was never hydrated or set up.
+`check()` throws [`PermixNotReadyError`](/docs/guide/check#errors) if the root `beforeLoad` was skipped and the instance was never hydrated or set up.
 
 ## Use on the client
 
@@ -276,35 +274,3 @@ export function usePermix() {
 ```
 
 For the `Check` component, see [React](/docs/integrations/react#check-component).
-
-## Two instances
-
-|  | Server request context | Router context |
-| --- | --- | --- |
-| Created by | `setupMiddleware()` | `getRouter()` |
-| Read with | `permix.get(context)` / `getOrThrow(context)` | `context.permix` |
-| Available in | server functions, server routes | `beforeLoad`, `loader`, components |
-| Rules | full, including functions | hydrated booleans until you `setup()` on the client |
-| Trust | enforcement | UX only |
-
-## API
-
-`createPermix<D>({ onForbidden? })` returns:
-
-| Method | Description |
-| --- | --- |
-| `setupMiddleware(rules \| ({ request }) => rules)` | Request middleware that creates the per-request instance. |
-| `createSetupHandler(rules \| ({ request }) => rules)` | The handler behind `setupMiddleware`, for your own `createMiddleware().server()`. See [server-only imports](#server-only-imports-in-the-setup-callback). |
-| `checkMiddleware(...args)` | Function middleware that checks a permission before the handler. |
-| `get(context)` | The request's core [`Permix`](/docs/guide/instance) instance, or `null`. |
-| `getOrThrow(context)` | Like `get`, but throws `PermixNotFoundError`. |
-| `getRules(context)` | The request's rules, or `null`. |
-| `dehydrate(context)` | Serialize the request's rules for hydration. |
-| `template(rules)` | Create a reusable rule set; see [Templates](/docs/guide/template). |
-| `hook(name, fn)` / `hookOnce(name, fn)` | Listen to `setup`, `ready` or `check` on every request, or the first one only. |
-| `contextKey(key)` | A new helper that stores the instance under `key`. The original keeps its key. |
-| `key` | The current context key. |
-
-## Example
-
-See the [TanStack Start example](https://github.com/letstri/permix/tree/main/examples/tanstack-start).

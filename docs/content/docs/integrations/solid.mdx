@@ -4,7 +4,7 @@ description: Check permissions in Solid with a provider, a hook and a Check comp
 icon: RiSparklingLine
 ---
 
-`permix/solid` provides `PermixProvider`, a `usePermix` hook and a `Check` component, all updating when permissions change. Use `permix/solid` for Solid 2 and `permix/solid/v1` for Solid 1; the API is the same. See [Solid 1](#solid-1).
+`permix/solid` provides `PermixProvider`, a `usePermix` hook and a `Check` component, all updating when permissions change. Use `permix/solid` for Solid 2 (install `@solidjs/web` next to `solid-js`) and `permix/solid/v1` for Solid 1; the API is the same. Example: [examples/solid](https://github.com/letstri/permix/tree/main/examples/solid).
 
 ## Setup
 
@@ -34,7 +34,7 @@ export function usePermissions() {
 }
 ```
 
-`usePermix` checks against the nearest `PermixProvider`'s instance; the `permix` argument only provides types. Without an instance, pass the definition as a type argument: `usePermix<Definition>()`, `createComponents<Definition>()`. `isReady` is an accessor; call it:
+`usePermix` checks against the nearest `PermixProvider`'s instance; the `permix` argument only provides types. Without an instance, pass the definition as a type argument: `usePermix<Definition>()`, `createComponents<Definition>()`. `isReady` is an accessor; call it. `check()` and `Check` throw `PermixNotReadyError` until `setup()` or `hydrate()` provides rules (`Check` doesn't fall back to `otherwise`), so gate on `isReady()` or render inside `PermixHydrate`:
 
 ```tsx title="page.tsx"
 import { Show } from 'solid-js'
@@ -67,15 +67,11 @@ export const { Check } = createComponents(permix)
 </Check>
 ```
 
-Pass `reverse` to render the children when the check fails.
-
-`data` follows the action's declaration: required with `required: true`, optional with only a `type`, not allowed without a `type`.
-
-Like `check()`, `Check` throws `PermixNotReadyError` before `setup()` or `hydrate()`; it does not render `otherwise` while loading. Render it inside `<Show when={isReady()}>` or `PermixHydrate`. See [Ready State](/docs/guide/ready).
+Pass `reverse` to render the children when the check fails. `data` is typed like `check()`'s data argument.
 
 ## Hydration
 
-Wrap the app with `PermixHydrate` to restore server state, then call `setup()` on the client to restore function rules and mark the instance ready:
+Wrap the app with `PermixHydrate` to restore server state, then call `setup()` on the client to restore function rules (see the [Hydration guide](/docs/guide/hydration)). `<PermixHydrate<Definition> state={...}>` checks `state` against the definition:
 
 ```tsx title="App.tsx"
 import { onSettled } from 'solid-js'
@@ -88,6 +84,7 @@ export function App(props: {
   dehydratedState: DehydratedState<any>
   children: any
 }) {
+  // Solid 1 (permix/solid/v1): onMount
   onSettled(() => {
     permix.setup(getClientRules())
   })
@@ -101,23 +98,3 @@ export function App(props: {
   )
 }
 ```
-
-`PermixHydrate` hydrates only until `setup()` runs; a new `state` before then hydrates again. After that, `setup()` rules win and `state` changes are ignored. To change permissions later (e.g. after sign-in), call `setup()` again. `<PermixHydrate<Definition> state={...}>` checks `state` against the definition.
-
-During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share rules. Read permissions there through `usePermix` and `Check`: `permix.check()` on the module-level instance does not see server-hydrated state. See the [Hydration guide](/docs/guide/hydration).
-
-## Solid 1
-
-```tsx
-import { PermixProvider, usePermix, createComponents } from 'permix/solid/v1'
-```
-
-To upgrade to Solid 2:
-
-1. Import from `permix/solid` instead of `permix/solid/v1`.
-2. Install `@solidjs/web` next to `solid-js`; `permix/solid` imports `isServer` from it.
-3. Migrate your own code with the [Solid 2 migration guide](https://github.com/solidjs/solid/blob/main/documentation/solid-2.0/MIGRATION.md), e.g. `onMount` → `onSettled` in the hydration setup above.
-
-## Example
-
-See the [Solid example](https://github.com/letstri/permix/tree/main/examples/solid).

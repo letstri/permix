@@ -42,6 +42,8 @@ On the server, create one instance per request; a shared one leaks rules between
 
 `PermixHydrate` hydrates the client instance only until it is ready. A new `state` before `setup()` hydrates again; after `setup()`, its rules win and `state` changes are ignored, so a refetch or navigation never replaces function rules with booleans. To change permissions later (e.g. sign-in or sign-out), call `setup()` again. Calling `permix.hydrate()` directly always replaces the rules.
 
+During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share rules. Read permissions there through `usePermix` and `Check`: `permix.check()` on the module-level instance does not see server-hydrated state.
+
 The server can't see client setup, so it always renders from `state`. If the client instance is already set up before the page hydrates, `PermixHydrate` still renders the hydration pass from `state` without touching the instance, so markup matches the server's, then switches to the `setup()` rules.
 
 ```ts twoslash

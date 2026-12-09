@@ -4,7 +4,7 @@ description: Define the rules of a Permix instance
 icon: RiSettings3Line
 ---
 
-`setup` takes a rule for every action in the definition; TypeScript enforces this. Calling it again replaces the previous rules.
+`setup` takes a rule for every action in the definition; TypeScript enforces this. Call it once rules are known (e.g. after fetching them); calling it again replaces the previous rules. `getRules()` returns the current rules object, functions included, or `null` before the first `setup` or `hydrate`.
 
 ```ts
 const permix = createPermix<{
@@ -18,7 +18,7 @@ permix.setup({
 })
 ```
 
-To pass rules at creation time, see [initial rules](/docs/guide/instance#initial-rules). For enum-based permissions, see the [enum-based example](https://github.com/letstri/permix/tree/main/examples/enum-based).
+To pass rules at creation time, see [initial rules](/docs/guide/instance#initial-rules); for role presets, [templates](/docs/guide/template). For enum-based permissions, see the [enum-based example](https://github.com/letstri/permix/tree/main/examples/enum-based).
 
 ## Type-based
 
@@ -53,23 +53,6 @@ permix.setup({
 
 With `required: true` the data is always passed; otherwise `check` may omit it, so guard with `?.`. See [Instance](/docs/guide/instance) for definition options.
 
-## Loading rules
-
-Call `setup` once rules are known, e.g. after fetching them. For role-based rule sets, use [templates](/docs/guide/template).
-
-```ts
-async function loadPermissions() {
-  const permissions = await fetchPermissions() // ['post:create', ...]
-
-  permix.setup({
-    post: {
-      create: permissions.includes('post:create'),
-      read: permissions.includes('post:read'),
-    },
-  })
-}
-```
-
 ## Typed rules factory
 
 `createRules` types a rules object declared in a separate module:
@@ -88,12 +71,4 @@ export const postRules = createRules<PermissionsDefinition>({
 export const permix = createPermix<PermissionsDefinition>()
 
 permix.setup(postRules)
-```
-
-## Getting rules
-
-`getRules` returns the current rules object, functions included, or `null` before the first `setup` or `hydrate`.
-
-```ts
-const rules = permix.getRules()
 ```

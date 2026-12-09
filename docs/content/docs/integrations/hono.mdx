@@ -41,7 +41,7 @@ app.get('/posts', permix.checkMiddleware('post.read'), (c) =>
 )
 ```
 
-`setupMiddleware` also accepts a plain rules object. `checkMiddleware` takes [`check`](/docs/guide/check)'s arguments; [templates](/docs/guide/template) work in the setup callback.
+`checkMiddleware` takes [`check`](/docs/guide/check)'s arguments; `get(c)`, `getOrThrow(c)`, `getRules(c)` and `.contextKey()` follow the [shared adapter API](/docs/integrations/custom#server-integration). The instance is stored with `c.set()`, so a string key such as `.contextKey('permix')` makes it readable as `c.get('permix')`. If `setupMiddleware` hasn't run, `checkMiddleware` throws `PermixNotFoundError` to `app.onError`.
 
 ## Typed context
 
@@ -95,18 +95,6 @@ app.put('/posts/:id', async (c) => {
 })
 ```
 
-`get(c)` returns `null` if `setupMiddleware` hasn't run; `getOrThrow(c)` throws `PermixNotFoundError`. `getRules(c)` returns the request's rules or `null`.
-
-## Context key
-
-The instance is stored with `c.set()` under a unique `Symbol('permix')` per factory; `permix.key` returns it. `.contextKey('name')` returns a new, independent factory using a string key (e.g. to read `c.get('permix')`); the original keeps its key. Hooks don't carry over, so call `.contextKey()` first and register hooks on its result:
-
-```ts
-const permix = createPermix<Definition>().contextKey('permix')
-```
-
-If `setupMiddleware` hasn't run, `checkMiddleware` throws `PermixNotFoundError` to `app.onError`.
-
 ## Forbidden response
 
 A denied `checkMiddleware` responds `403` with `{ error: 'Forbidden' }`. `onForbidden` can return your own `Response`:
@@ -118,8 +106,4 @@ const permix = createPermix<Definition>({
 })
 ```
 
-It receives `c`, the checked `path` (`null` for callback checks) and `data`. Any non-`Response` return (e.g. `undefined`) sends the default `403`, even if the handler assigned `c.res`; a denied request never reaches the route.
-
-## Hooks
-
-Register `hook` and `hookOnce` on the factory: `setup` and `ready` fire once per request, `check` on every check; `hookOnce` fires for the first request only. See [Events](/docs/guide/events).
+It receives `c`, the checked `path` and its `data`. Any non-`Response` return (e.g. `undefined`) sends the default `403`, even if the handler assigned `c.res`; a denied request never reaches the route.

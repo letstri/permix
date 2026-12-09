@@ -125,7 +125,7 @@ export function PermixSession({
 }
 ```
 
-Pass it the client instance you give `PermixProvider`; with SSR, create that instance per render (in `useState`), not at module level. Wrap it in `PermixHydrate` so the first render uses the server's state, then `setup()` restores the function rules. See [Hydration](/docs/guide/hydration) and the client setup for [Next.js](/docs/integrations/next#client-provider) or [TanStack Start](/docs/integrations/tanstack-start#router-context).
+Client checks only change what the user sees; the server setup above enforces them. Pass `PermixSession` the client instance you give `PermixProvider`; with SSR, create that instance per render (in `useState`), not at module level. Wrap it in `PermixHydrate` so the first render uses the server's state, then `setup()` restores the function rules. See [Hydration](/docs/guide/hydration) and the client setup for [Next.js](/docs/integrations/next#client-provider) or [TanStack Start](/docs/integrations/tanstack-start#router-context).
 
 ## Roles from access control
 
@@ -178,7 +178,7 @@ export const auth = betterAuth({
 })
 ```
 
-`roleRules(role)` returns a `boolean` for every action in the statement:
+`roleRules(role)` returns a `boolean` for every action in the statement (typed `RoleRules<typeof statement>`; the third argument is `RoleRulesOptions`):
 
 ```ts
 roleRules('member')
@@ -380,26 +380,3 @@ Trade-offs:
 - **Runs on every session fetch.** Keep `rulesFor` fast, or cache what it loads.
 - **Stale until refetch.** Role changes show up after the session refetches; with `session.cookieCache`, up to its `maxAge`.
 - **One per app.** `customSession` replaces the `/get-session` response, so put everything you add to the session in a single `customSession` call.
-
-## Permix and Better Auth access control
-
-Better Auth checks roles itself with `auth.api.hasPermission` and `authClient.organization.checkRolePermission`. Keep its `ac` as the source of truth for roles; add Permix for:
-
-- **Data-aware rules**, such as "only the author can edit this post". See [ReBAC](/docs/guide/rebac).
-- **Route protection** with `checkMiddleware` for [Hono](/docs/integrations/hono), [Express](/docs/integrations/express), [tRPC](/docs/integrations/trpc) and other integrations.
-- **UI bindings**: [React](/docs/integrations/react), [Vue](/docs/integrations/vue), [Solid](/docs/integrations/solid) or [Svelte](/docs/integrations/svelte) hooks and `<Check>` components, with SSR [hydration](/docs/guide/hydration).
-- **Permissions outside roles**, such as feature flags, plan limits or resource ownership.
-
-<Callout type="info">
-  Client-side checks only change what the user sees. Enforce every permission on
-  the server, where the session can't be forged.
-</Callout>
-
-## API
-
-| Export | Description |
-| --- | --- |
-| `createRoleRules(ac, roles, options?)` | Returns `(role) => rules`. `role` is a role name, a comma-separated string, an array, `null` or `undefined`. `options.defaultRole` is used when the role is empty. |
-| `RoleRulesOptions` | The `options` type: `{ defaultRole?: keyof roles }`. |
-| `AccessControlDefinition<typeof statement>` | A Permix definition with one entity per statement resource. |
-| `RoleRules<typeof statement>` | The return type of `roleRules(role)`: a `boolean` for every statement action. |

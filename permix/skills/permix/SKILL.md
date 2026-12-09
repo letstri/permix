@@ -39,15 +39,15 @@ sources:
 
 Assumes a `permix` instance exists (see **permix-getting-started**). Load only the matching reference:
 
-| Task | Reference |
-| --- | --- |
-| `permix.check()` paths, callbacks, `~all`/`~any`, ReBAC/ABAC with entity data, `isReady` | [references/check.md](references/check.md) |
-| React/Vue/Nuxt/Solid/Svelte UI — `permix/nuxt` module, `PermixProvider`, `usePermix`, `createComponents`, SSR `dehydrate`/`hydrate` for Next.js / TanStack Start / React Router | [references/frontend.md](references/frontend.md) |
-| Protecting Express, Hono, Fastify, NestJS, tRPC, oRPC, Node, `permix/server`, Elysia, TanStack Start server functions, Next.js, Nuxt server routes — `setupMiddleware`/`setupContext`, `checkMiddleware`, Nest `guard` / `@Check`, Nuxt `requirePermission`; Drizzle definitions; Better Auth sessions/roles (`permix/better-auth`) | [references/server.md](references/server.md) |
+- [references/check.md](references/check.md) — `check()` paths, callbacks, `~all`/`~any`, ReBAC with entity data, `isReady`
+- [references/frontend.md](references/frontend.md) — React/Vue/Nuxt/Solid/Svelte bindings; SSR `dehydrate`/`hydrate` incl. Next.js, TanStack Start, React Router
+- [references/server.md](references/server.md) — server adapters (middleware, Nest guard, tRPC/oRPC context, Next.js, Nuxt server routes), Effect, Drizzle, Better Auth
+
+Docs: https://permix.letstri.dev/docs — examples: https://github.com/letstri/permix/tree/main/examples
 
 ## Rules that apply everywhere
 
-- **Authorize on the server.** Client `check` (React/Vue/Nuxt/Solid/Svelte) = UX only. Mirror every path server-side: `checkMiddleware` (Nest `@Check`, React Router `checkOrThrow`); Nuxt: `definePageMeta({ permix })` + `requirePermission(event, ...)` in server routes. See [references/server.md](references/server.md).
+- **Authorize on the server.** Client `check` (React/Vue/Nuxt/Solid/Svelte) = UX only. Mirror every path server-side: `checkMiddleware` (Nest `@Check`, React Router `checkOrThrow`); Nuxt: `definePageMeta({ permix })` + `requirePermission(event, ...)` in server routes. Build rules from the authenticated session, never client-supplied data; auth must run before Permix setup.
 - **Same schema + path strings** (`post.update`, no ad-hoc strings) in client hooks and server middleware, else types/behavior drift.
 - **`check` before `setup`/`hydrate` throws `PermixNotReadyError`** (core, React, Vue, Solid, Svelte, `<Check>`). Gate UI on `isReady`/`isReadyAsync`; on server, set up per-request instance before checking. Exception: Nuxt `usePermix().check` / `<PermixCheck>` never throw — `false` until loaded (also after failed load: see `usePermix().error`).
-- **SSR `hydrate` alone insufficient.** Restores booleans only; call `setup` again on client for function/ReBAC rules — SSR section of [references/frontend.md](references/frontend.md).
+- **SSR `hydrate` alone insufficient.** Restores booleans only and doesn't mark ready; call `setup` again on client for function/ReBAC rules — SSR section of [references/frontend.md](references/frontend.md).

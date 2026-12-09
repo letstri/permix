@@ -25,25 +25,12 @@ permix.setup({ post: { create: true, read: true } }) // fires setup, then ready
 | Event | Fires |
 | --- | --- |
 | `setup` | On every `setup()` and `hydrate()`. |
-| `ready` | Once, on first readiness: the first `setup()`, or initial rules passed to `createPermix`. Not on `hydrate()`. |
-| `check` | Before every `check()`, with `{ path, data }`. |
-
-## Check event
-
-`path` is the checked path, or `null` for the callback form of `check()`.
-
-```ts
-permix.hook('check', ({ path, data }) => {
-  console.log('Checking', path, data)
-})
-
-permix.check('post.edit', { authorId: '1' }) // Checking post.edit { authorId: '1' }
-permix.check((c) => c('post.create')) // Checking null undefined
-```
+| `ready` | Once, on first readiness: the first `setup()`, or initial rules passed to `createPermix`. Not on `hydrate()`; a handler registered after first readiness never runs. |
+| `check` | Before every `check()`, with `{ path, data }`; `path` is `null` for the callback form of `check()`. |
 
 ## Server adapters and Next.js
 
-Server adapters (`permix/express`, `permix/hono`, `permix/trpc`, …) and `permix/next` create a fresh instance per request. Their `hook` and `hookOnce` register on the factory; each request's instance forwards its `setup`, `ready` and `check` events there.
+Server adapters (`permix/express`, `permix/hono`, `permix/trpc`, …) and `permix/next`, `permix/tanstack-start` and `permix/react-router` create a fresh instance per request. Their `hook` and `hookOnce` register on the factory; each request's instance forwards its `setup`, `ready` and `check` events there. Hooks don't carry over through `.contextKey()`: register them on the factory it returns.
 
 ```ts
 import { createPermix } from 'permix/express'

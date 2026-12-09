@@ -4,7 +4,7 @@ description: Check permissions in Vue with a provider, a composable and a Check 
 icon: RiVuejsLine
 ---
 
-`permix/vue` provides `PermixProvider`, a `usePermix` composable and a `Check` component, all updating when permissions change.
+`permix/vue` provides `PermixProvider`, a `usePermix` composable and a `Check` component, all updating when permissions change. Example: [examples/vue](https://github.com/letstri/permix/tree/main/examples/vue).
 
 ## Setup
 
@@ -35,7 +35,7 @@ export function usePermissions() {
 }
 ```
 
-`usePermix` checks against the nearest `PermixProvider`'s instance; the `permix` argument only provides types.
+`usePermix` checks against the nearest `PermixProvider`'s instance; the `permix` argument only provides types. `check()` and `Check` throw `PermixNotReadyError` until `setup()` or `hydrate()` provides rules (`Check` doesn't fall back to the `otherwise` slot), so gate on `isReady` or render inside `PermixHydrate`:
 
 ```vue title="page.vue"
 <script setup lang="ts">
@@ -66,15 +66,11 @@ export const { Check } = createComponents(permix)
 </template>
 ```
 
-Pass `reverse` to render the default slot when the check fails. `path` also accepts `~any`/`~all` tokens, such as `post.~any`.
-
-`data` follows the action's declaration: required with `required: true`, optional with only a `type`, not allowed without a `type` or with a `~any`/`~all` token. Volar checks this in templates.
-
-Like `check()`, `Check` throws `PermixNotReadyError` before `setup()` or `hydrate()`; it does not render the `otherwise` slot while loading. Render it once `isReady` is `true` or inside `PermixHydrate`. See [Ready State](/docs/guide/ready).
+Pass `reverse` to render the default slot when the check fails. `path` also accepts `~any`/`~all` tokens, such as `post.~any`. `data` is typed like `check()`'s data argument and not allowed with a `~any`/`~all` token; Volar checks this in templates.
 
 ## Hydration
 
-Wrap the app with `PermixHydrate` to restore server state, then call `setup()` on the client to restore function rules and mark the instance ready:
+Wrap the app with `PermixHydrate` to restore server state, then call `setup()` on the client to restore function rules (see the [Hydration guide](/docs/guide/hydration)):
 
 ```vue title="App.vue"
 <script setup lang="ts">
@@ -99,11 +95,3 @@ onMounted(() => {
   </PermixProvider>
 </template>
 ```
-
-`PermixHydrate` hydrates only until `setup()` runs; a new `state` before then hydrates again. After that, `setup()` rules win and `state` changes are ignored. To change permissions later (e.g. after sign-in), call `setup()` again.
-
-During SSR, `PermixHydrate` hydrates a render-local instance, so concurrent requests never share rules. Read permissions there through `usePermix` and `Check`: `permix.check()` on the module-level instance does not see server-hydrated state. See the [Hydration guide](/docs/guide/hydration).
-
-## Example
-
-See the [Vue example](https://github.com/letstri/permix/tree/main/examples/vue).
