@@ -1,0 +1,220 @@
+---
+title: Architecture
+description: Structure Permix in an app, from one definition to server enforcement and client UI
+icon: RiStackLine
+---
+
+This page shows how the pieces from the other guides fit together in a real app. It covers where each part lives, who sets up which instance, and which side gets the final say. The [Next.js example](https://github.com/letstri/permix/tree/main/examples/next) follows this layout end to end.
+
+```mermaid
+graph LR
+  D[Definition type] --> R["rulesFor(session)"]
+  S[Session from auth] --> R
+  R --> SI[Server instance per request]
+  R --> CI[Client instance]
+  SI -->|enforces| API[Routes, actions, procedures]
+  SI -->|dehydrate| CI
+  CI -->|gates| UI[Buttons, pages, menus]
+```
+
+## Layers
+
+| Layer | Lives in | Imports |
+| --- | --- | --- |
+| Definition | `lib/permix.ts` (shared) | Types only |
+| Rules | `lib/permix.ts` (shared) | Definition, session type |
+| Server instance | `lib/permix.server.ts` | Adapter, auth, rules |
+| Client instance | `lib/permix.client.ts` or a provider | `permix`, framework binding, rules |
+
+```txt
+lib/
+  permix.ts          # definition + templates + rulesFor()
+  permix.server.ts   # permix/express | hono | trpc | next | …
+  permix.client.ts   # createPermix + usePermix wrapper
+```
+
+The shared module must stay free of server-only code such as database clients or secrets, because the client bundle imports it.
+
+## 1. One definition
+
+Declare the definition once, as a type, and import it on both sides. `ValidateDefinition` catches invalid names where the type is declared (see [Instance](/docs/guide/instance#reusing-types)).
+
+```ts title="lib/permix.ts"
+import type { ValidateDefinition } from 'permix'
+
+export interface Post {
+  id: string
+  authorId: string
+}
+
+export type PermissionsDefinition = ValidateDefinition<{
+  post: ['create', 'read', { name: 'update'; type: Post }, 'delete']
+  billing: ['view', 'update']
+}>
+```
+
+Checks use only the paths this type produces, such as `post.update`, in components, middleware and handlers alike. A renamed action then breaks the build instead of silently denying.
+
+Large apps can define each feature module's permissions separately and combine them with [`MergePermix`](/docs/guide/instance#reusing-types).
+
+## 2. One rules function
+
+Map an authenticated session to rules in a single pure function. Both the server and the client call it, so they can't disagree.
+
+```ts title="lib/permix.ts"
+import type { Rules } from 'permix'
+import { createTemplate } from 'permix'
+
+import type { Session } from './auth'
+
+const admin = createTemplate<PermissionsDefinition>({
+  post: { create: true, read: true, update: true, delete: true },
+  billing: { view: true, update: true },
+})
+
+const guest = createTemplate<PermissionsDefinition>({
+  post: { create: false, read: true, update: false, delete: false },
+  billing: { view: false, update: false },
+})
+
+export function rulesFor(
+  session: Session | null
+): Rules<PermissionsDefinition> {
+  if (!session) {
+    return guest()
+  }
+
+  if (session.role === 'admin') {
+    return admin()
+  }
+
+  return {
+    post: {
+      create: true,
+      read: true,
+      update: (post) => post?.authorId === session.userId,
+      delete: false,
+    },
+    billing: { view: session.isOwner, update: session.isOwner },
+  }
+}
+```
+
+- `createTemplate` is the standalone form of [`permix.template`](/docs/guide/template). Use it when no instance is in scope.
+- Rules that depend on the resource, like ownership, are functions; see [ReBAC](/docs/guide/rebac). The actor is captured when `rulesFor` runs, and the resource arrives at `check` time.
+- `rulesFor` must not fetch. Resolve everything it needs (role, team ids, tenant) during auth and put it on the session.
+
+## 3. Server: the source of truth
+
+On the server, create one instance per request and fill it from the authenticated session. Every adapter does this for you. A module-level `createPermix` from `permix` shared across requests leaks one user's rules to another.
+
+```ts title="lib/permix.server.ts"
+import { createPermix } from 'permix/express'
+
+import type { PermissionsDefinition } from './permix'
+import { rulesFor } from './permix'
+
+export const permix = createPermix<PermissionsDefinition>()
+
+export const permixSetup = permix.setupMiddleware(async ({ req }) =>
+  rulesFor(await getSession(req))
+)
+```
+
+```ts title="server.ts"
+app.use(authMiddleware, permixSetup)
+
+app.post('/posts', permix.checkMiddleware('post.create'), createPost)
+
+app.put('/posts/:id', async (req, res) => {
+  const post = await db.post.find(req.params.id)
+
+  if (!permix.getOrThrow(req).check('post.update', post)) {
+    return res.status(403).end()
+  }
+
+  // …
+})
+```
+
+- Run auth before Permix setup, and build rules only from the verified session, never from headers or body fields the client controls.
+- Pass `check` the resource loaded from your database, not the one from the request body.
+- Protect every route, server action and procedure the client can reach. Hiding a button is not access control.
+
+Other servers follow the same pattern: [Hono](/docs/integrations/hono), [Fastify](/docs/integrations/fastify), [Nest](/docs/integrations/nest), [tRPC](/docs/integrations/trpc), [oRPC](/docs/integrations/orpc), [Next.js](/docs/integrations/next), [TanStack Start](/docs/integrations/tanstack-start), [React Router](/docs/integrations/react-router), [Nuxt](/docs/integrations/nuxt).
+
+## 4. Client: UX only
+
+The client instance decides what to show, never what is allowed. Wrap the binding in your own hook so components don't import the instance:
+
+```ts title="lib/permix.client.ts"
+import { createPermix } from 'permix'
+import { usePermix } from 'permix/react'
+
+import type { PermissionsDefinition } from './permix'
+
+export const permix = createPermix<PermissionsDefinition>()
+
+export function usePermissions() {
+  return usePermix(permix)
+}
+```
+
+Call `setup` with the same `rulesFor` whenever the session changes: after the session loads, on sign-in, on sign-out, and on tenant or workspace switch. `setup` replaces all previous rules.
+
+```ts
+permix.setup(rulesFor(session))
+```
+
+Until the first `setup`, `check` throws `PermixNotReadyError`, so gate UI on `isReady` (see [Ready State](/docs/guide/ready)). Nuxt is the exception: its `check` returns `false` until rules load.
+
+### Rules that need server-only data
+
+When a rule depends on data the client can't have, like a sharing table or a billing provider, don't call that lookup inside `rulesFor`. Choose one of these instead:
+
+- Resolve it during auth and put the result on the session, e.g. `teamIds`.
+- Return it with the resource, e.g. `post.canEdit` from the API, and check that field.
+- Keep the boolean result only: render from the server's [dehydrated state](/docs/guide/hydration) and skip client `setup` for that action.
+
+## 5. Server rendering
+
+With SSR, the server instance renders the first paint, and the client takes over without a flash of wrong UI:
+
+<Steps>
+<Step>
+
+The server sets up the request's instance and calls `dehydrate()`.
+
+</Step>
+<Step>
+
+The page passes the state and the session to the client. `PermixHydrate` restores the booleans.
+
+</Step>
+<Step>
+
+The client calls `setup(rulesFor(session))`, restoring function rules such as ownership and marking the instance ready.
+
+</Step>
+</Steps>
+
+`hydrate` alone is not enough: it keeps only each rule's result without data and doesn't mark the instance ready. During SSR, create the client instance per render (e.g. in `useState`), not at module level; the [Next.js example](https://github.com/letstri/permix/blob/main/examples/next/app/providers.tsx) shows the provider. Details: [Hydration](/docs/guide/hydration).
+
+## Choosing a shape
+
+| App | Server | Client |
+| --- | --- | --- |
+| SPA + API | Adapter middleware per request | `setup(rulesFor(session))` after fetching the session |
+| SSR framework | Framework adapter (`permix/next`, …) | `PermixHydrate` + `setup` |
+| Nuxt | `definePermixContext` + `requirePermission` | Module handles it; see [Nuxt](/docs/integrations/nuxt) |
+| tRPC / oRPC monorepo | `setupContext` + `checkMiddleware` | Shared definition and rules package; see [express-trpc-react](https://github.com/letstri/permix/tree/main/examples/express-trpc-react) |
+| Feature flags | Same instance, flags as actions | See [feature-flags](https://github.com/letstri/permix/tree/main/examples/feature-flags) |
+
+## Checklist
+
+- One definition type, imported by both sides.
+- One `rulesFor(session)`, pure and free of server-only imports.
+- One server instance per request, set up after auth.
+- Every client check mirrored by a server check on the same path.
+- Client `setup` on every session or tenant change.
+- With SSR: `dehydrate` on the server, `PermixHydrate` plus `setup` on the client.

@@ -9,6 +9,7 @@ metadata:
 requires:
   - permix-getting-started
 sources:
+  - 'letstri/permix:docs/content/docs/guide/architecture.mdx'
   - 'letstri/permix:docs/content/docs/guide/check.mdx'
   - 'letstri/permix:docs/content/docs/guide/rebac.mdx'
   - 'letstri/permix:docs/content/docs/guide/ready.mdx'
@@ -49,5 +50,6 @@ Docs: https://permix.letstri.dev/docs — examples: https://github.com/letstri/p
 
 - **Authorize on the server.** Client `check` (React/Vue/Nuxt/Solid/Svelte) = UX only. Mirror every path server-side: `checkMiddleware` (Nest `@Check`, React Router `checkOrThrow`); Nuxt: `definePageMeta({ permix })` + `requirePermission(event, ...)` in server routes. Build rules from the authenticated session, never client-supplied data; auth must run before Permix setup.
 - **Same schema + path strings** (`post.update`, no ad-hoc strings) in client hooks and server middleware, else types/behavior drift.
+- **One rules function.** Shared module exports definition type + pure `rulesFor(session)` (no fetching, no server-only imports); server adapter and client `setup` both call it. Layout: https://permix.letstri.dev/docs/guide/architecture
 - **`check` before `setup`/`hydrate` throws `PermixNotReadyError`** (core, React, Vue, Solid, Svelte, `<Check>`). Gate UI on `isReady`/`isReadyAsync`; on server, set up per-request instance before checking. Exception: Nuxt `usePermix().check` / `<PermixCheck>` never throw — `false` until loaded (also after failed load: see `usePermix().error`).
 - **SSR `hydrate` alone insufficient.** Restores booleans only and doesn't mark ready; call `setup` again on client for function/ReBAC rules — SSR section of [references/frontend.md](references/frontend.md).

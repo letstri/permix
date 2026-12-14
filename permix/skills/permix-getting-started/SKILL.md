@@ -8,6 +8,7 @@ metadata:
   library_version: '4.6.0'
 requires: []
 sources:
+  - 'letstri/permix:docs/content/docs/guide/architecture.mdx'
   - 'letstri/permix:docs/content/docs/quick-start.mdx'
   - 'letstri/permix:docs/content/docs/guide/setup.mdx'
   - 'letstri/permix:docs/content/docs/guide/template.mdx'

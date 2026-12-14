@@ -15,6 +15,7 @@
     "guide/events",
     "guide/hydration",
     "guide/ready",
+    "guide/architecture",
     "---Integrations---",
     "integrations/react",
     "integrations/next",
